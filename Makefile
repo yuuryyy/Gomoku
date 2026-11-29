@@ -1,10 +1,12 @@
+ARGS := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
+
+
 NAME      = Gomoku
 
 CXX       = c++
 CXXFLAGS  = -std=c++17 -Wall -Wextra -Werror -O3
 DEPFLAGS  = -MMD -MP
 
-# Use local bundled raylib first; fall back to Homebrew if available
 RAYLIB    ?= $(if $(wildcard lib/raylib/include/raylib.h),lib/raylib,$(shell brew --prefix raylib 2>/dev/null))
 
 INCLUDES  = -IMandatory/include -IMandatory/src -IMandatory/src/stub -isystem $(RAYLIB)/include
@@ -53,5 +55,22 @@ fclean: clean
 re: fclean all
 
 -include $(DEPS)
+
+
+
+commit:
+	@if [ -z "$(ARGS)" ]; then echo "Error: Missing commit message. Usage: make commit 'your message'"; exit 1; fi
+	cp .env .env.example || true
+	git add .
+	git status
+	@printf "Do you want to commit? [y/N] " && read ans && [ $${ans:-N} = y ]
+	git commit -m "$(ARGS)"
+
+push: commit
+	@printf "Do you want to push? [y/N] " && read ans && [ $${ans:-N} = y ]
+	git push
+
+
+
 
 .PHONY: all clean fclean re
