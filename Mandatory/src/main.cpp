@@ -5,11 +5,13 @@
 #include "ui/Renderer.hpp"
 
 int main() {
-    try {
+    try 
+    {
         SetTraceLogLevel(LOG_WARNING);
         SetConfigFlags(FLAG_MSAA_4X_HINT);
         InitWindow(layout::WIN_W, layout::WIN_H, "Gomoku");
-        if (!IsWindowReady()) {
+        if (!IsWindowReady())
+        {
             std::cerr << "Error: could not open a window\n";
             return 1;
         }
@@ -17,18 +19,23 @@ int main() {
         SetExitKey(KEY_NULL);
 
         Game game;
-        while (!WindowShouldClose() && !game.wantsQuit()) {
+        while (!WindowShouldClose() && !game.wantsQuit())
+        {
             game.update();
             BeginDrawing();
             Renderer::draw(game);
             EndDrawing();
         }
         CloseWindow();
-    } catch (const std::exception& e) {
+    }
+    catch (const std::exception& e)
+    {
         std::cerr << "Error: " << e.what() << '\n';
         if (IsWindowReady()) CloseWindow();
         return 1;
-    } catch (...) {
+    }
+    catch (...)
+    {
         std::cerr << "Error: unknown failure\n";
         if (IsWindowReady()) CloseWindow();
         return 1;

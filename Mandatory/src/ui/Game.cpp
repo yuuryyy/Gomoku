@@ -2,21 +2,22 @@
 #include "ui/Renderer.hpp"
 #include "raylib.h"
 
+
 namespace {
 
-constexpr int AI_TIME_MS = 450;
-constexpr int AI_MAX_DEPTH = 10;
+    constexpr int AI_TIME_MS = 450;
+    constexpr int AI_MAX_DEPTH = 10;
 
-bool clicked(Rectangle r) {
-    return IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(GetMousePosition(), r);
-}
+    bool clicked(Rectangle r) {
+        return IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(GetMousePosition(), r);
+    }
 
-int anyLegal(const Board& b) {
-    for (int i = 0; i < CELLS; i++)
-        if (b.isLegal(Move{int16_t(i)}))
-            return i;
-    return -1;
-}
+    int anyLegal(const Board& b) {
+        for (int i = 0; i < CELLS; i++)
+            if (b.isLegal(Move{int16_t(i)}))
+                return i;
+        return -1;
+    }
 
 }
 
@@ -24,19 +25,22 @@ Game::Game() {}
 
 Game::~Game() { waitForAI(); }
 
-double Game::thinkingMs() const {
+double Game::thinkingMs() const
+{
     if (!thinking_)
         return 0.0;
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started_).count();
 }
 
-bool Game::humanCanPlay() const {
+bool Game::humanCanPlay() const
+{
     if (screen_ != Screen::Playing || thinking_)
         return false;
     return mode_ == Mode::Hotseat || board_.toMove() == human_;
 }
 
-void Game::update() {
+void Game::update()
+{
     pollAI();
     hover_ = Renderer::cellAt(GetMousePosition());
 
@@ -50,7 +54,8 @@ void Game::update() {
         startAI(false);
 }
 
-void Game::handleMenu() {
+void Game::handleMenu()
+{
     if (clicked(layout::menuButton(0)))
         startGame(Mode::VsAI);
     else if (clicked(layout::menuButton(1)))
@@ -61,7 +66,8 @@ void Game::handleMenu() {
         quit_ = true;
 }
 
-void Game::handlePlaying() {
+void Game::handlePlaying()
+{
     if (IsKeyPressed(KEY_ESCAPE) || clicked(layout::panelButton(2))) {
         waitForAI();
         screen_ = Screen::Menu;
@@ -81,14 +87,16 @@ void Game::handlePlaying() {
         playMove(hover_);
 }
 
-void Game::handleGameOver() {
+void Game::handleGameOver()
+{
     if (IsKeyPressed(KEY_R) || clicked(layout::panelButton(1)))
         startGame(mode_);
     else if (IsKeyPressed(KEY_ESCAPE) || clicked(layout::panelButton(2)))
         screen_ = Screen::Menu;
 }
 
-void Game::startGame(Mode m) {
+void Game::startGame(Mode m)
+{
     waitForAI();
     board_ = Board();
     mode_ = m;
@@ -100,7 +108,8 @@ void Game::startGame(Mode m) {
     aiMs_ = -1.0;
 }
 
-void Game::playMove(int idx) {
+void Game::playMove(int idx)
+{
     board_.play(Move{int16_t(idx)});
     last_ = idx;
     suggestion_ = -1;
@@ -116,7 +125,8 @@ void Game::playMove(int idx) {
     }
 }
 
-void Game::startAI(bool asSuggestion) {
+void Game::startAI(bool asSuggestion)
+{
     if (thinking_)
         return;
     resultIsSuggestion_ = asSuggestion;
@@ -145,7 +155,8 @@ void Game::startAI(bool asSuggestion) {
     }
 }
 
-void Game::pollAI() {
+void Game::pollAI()
+{
     if (!thinking_ || !ready_)
         return;
     if (worker_.joinable())
@@ -165,7 +176,8 @@ void Game::pollAI() {
         playMove(idx);
 }
 
-void Game::waitForAI() {
+void Game::waitForAI()
+{
     if (worker_.joinable())
         worker_.join();
     thinking_ = false;

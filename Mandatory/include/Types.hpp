@@ -11,13 +11,15 @@ constexpr int WIN_CAPTURES = 10;
 
 struct Move { int16_t idx = -1; };
 
-struct UndoInfo {
+struct UndoInfo
+{
     Move m;
     uint8_t capturedMask;
     int16_t capturedIdx[16];
 };
 
-inline Player opponent(Player p) {
+inline Player opponent(Player p)
+{
     return p == Player::Black ? Player::White
          : p == Player::White ? Player::Black : Player::None;
 }
