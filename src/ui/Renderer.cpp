@@ -1,0 +1,195 @@
+#include "ui/Renderer.hpp"
+#include "ui/Game.hpp"
+#include <cmath>
+#include <string>
+
+using namespace layout;
+
+namespace {
+
+const Color BG      = {245, 240, 230, 255};
+const Color WOOD    = {222, 184, 135, 255};
+const Color LINE    = {60, 40, 20, 255};
+const Color INK     = {30, 30, 30, 255};
+const Color QUIET   = {110, 105, 95, 255};
+const Color ACCENT  = {200, 60, 40, 255};
+const Color HINT    = {40, 120, 200, 255};
+const Color BTN     = {225, 215, 195, 255};
+const Color BTN_HOT = {205, 190, 160, 255};
+
+constexpr float STONE_R = SPACING * 0.45f;
+constexpr int BOARD_END = ORIGIN + (N - 1) * SPACING;
+
+Vector2 pos(int idx) {
+    return {float(ORIGIN + idxX(idx) * SPACING), float(ORIGIN + idxY(idx) * SPACING)};
+}
+
+std::string cellName(int idx) {
+    const int x = idxX(idx);
+    return std::string(1, char('A' + x + (x >= 8 ? 1 : 0))) + std::to_string(N - idxY(idx));
+}
+
+const char* colorName(Player p) { return p == Player::Black ? "Black" : "White"; }
+
+void drawStone(Vector2 c, Player p, float alpha) {
+    if (p == Player::Black) {
+        DrawCircleV(c, STONE_R, Fade(BLACK, alpha));
+        DrawCircleV({c.x - STONE_R * 0.3f, c.y - STONE_R * 0.3f}, STONE_R * 0.25f, Fade(GRAY, alpha * 0.5f));
+    } else {
+        DrawCircleV(c, STONE_R, Fade(RAYWHITE, alpha));
+        DrawCircleLines(int(c.x), int(c.y), STONE_R, Fade(DARKGRAY, alpha));
+    }
+}
+
+void textCentered(const char* s, float cx, float y, int size, Color c) {
+    DrawText(s, int(cx) - MeasureText(s, size) / 2, int(y), size, c);
+}
+
+void button(Rectangle r, const char* label, bool enabled = true) {
+    const bool hot = enabled && CheckCollisionPointRec(GetMousePosition(), r);
+    DrawRectangleRounded(r, 0.25f, 8, hot ? BTN_HOT : BTN);
+    DrawRectangleRoundedLinesEx(r, 0.25f, 8, 1.5f, enabled ? LINE : Fade(LINE, 0.3f));
+    textCentered(label, r.x + r.width / 2, r.y + r.height / 2 - 10, 20, enabled ? INK : Fade(INK, 0.3f));
+}
+
+void drawBoard(const Game& g) {
+    const int pad = SPACING;
+    DrawRectangle(ORIGIN - pad, ORIGIN - pad, BOARD_END - ORIGIN + 2 * pad, BOARD_END - ORIGIN + 2 * pad, WOOD);
+
+    for (int i = 0; i < N; i++) {
+        const float p = float(ORIGIN + i * SPACING);
+        DrawLineEx({float(ORIGIN), p}, {float(BOARD_END), p}, 1.2f, LINE);
+        DrawLineEx({p, float(ORIGIN)}, {p, float(BOARD_END)}, 1.2f, LINE);
+        const char letter[2] = {char('A' + i + (i >= 8 ? 1 : 0)), '\0'};
+        DrawText(letter, int(p) - 4, ORIGIN - pad + 6, 14, LINE);
+        DrawText(std::to_string(N - i).c_str(), ORIGIN - pad + 6, int(p) - 7, 14, LINE);
+    }
+    static const int STARS[3] = {3, 9, 15};
+    for (int sy : STARS)
+        for (int sx : STARS)
+            DrawCircleV(pos(toIdx(sx, sy)), 4.0f, LINE);
+
+    const Board& b = g.board();
+    for (int i = 0; i < CELLS; i++)
+        if (b.at(i) != Player::None)
+            drawStone(pos(i), b.at(i), 1.0f);
+
+    if (g.lastMove() >= 0 && b.at(g.lastMove()) != Player::None)
+        DrawCircleV(pos(g.lastMove()), 4.5f, ACCENT);
+
+    if (g.suggestion() >= 0) {
+        DrawRing(pos(g.suggestion()), STONE_R - 3, STONE_R + 1, 0, 360, 32, HINT);
+    }
+
+    if (g.humanCanPlay() && g.hover() >= 0 && b.isLegal(Move{int16_t(g.hover())}))
+        drawStone(pos(g.hover()), b.toMove(), 0.4f);
+}
+
+void drawBanner(const Game& g) {
+    std::string title, reason;
+    if (g.isDraw()) {
+        title = "Draw!";
+        reason = "the board is full";
+    } else {
+        title = std::string(colorName(g.winner())) + " wins!";
+        reason = g.byCapture() ? "by capture (10 stones)" : "by alignment (5 in a row)";
+    }
+    const Rectangle r = {float(PANEL_X), 440, 270, 100};
+    const float cx = r.x + r.width / 2;
+    DrawRectangleRounded(r, 0.2f, 8, Fade(ACCENT, 0.08f));
+    DrawRectangleRoundedLinesEx(r, 0.2f, 8, 2.0f, ACCENT);
+    textCentered(title.c_str(), cx, r.y + 20, 34, ACCENT);
+    textCentered(reason.c_str(), cx, r.y + 64, 18, INK);
+}
+
+void drawPanel(const Game& g) {
+    const Board& b = g.board();
+    const int x = PANEL_X;
+    int y = ORIGIN - SPACING;
+
+    DrawText("GOMOKU", x, y, 40, INK);
+    y += 50;
+    if (g.mode() == Mode::VsAI)
+        DrawText(TextFormat("vs AI  -  you play %s", colorName(g.human())), x, y, 18, QUIET);
+    else
+        DrawText("Two players (hotseat)", x, y, 18, QUIET);
+    y += 44;
+
+    if (g.screen() == Screen::GameOver) {
+        DrawText("Game over", x, y, 26, ACCENT);
+    } else if (g.thinking() && g.mode() == Mode::VsAI) {
+        DrawText("AI is thinking...", x, y, 26, INK);
+    } else {
+        DrawText("Turn:", x, y, 26, INK);
+        drawStone({float(x + 110), float(y + 13)}, b.toMove(), 1.0f);
+        DrawText(colorName(b.toMove()), x + 135, y, 26, INK);
+    }
+    y += 54;
+
+    DrawText(TextFormat("Moves: %d", g.moves()), x, y, 22, INK);
+    if (g.lastMove() >= 0)
+        DrawText(TextFormat("Last: %s", cellName(g.lastMove()).c_str()), x + 140, y, 22, INK);
+    y += 40;
+
+    DrawText("Captured stones", x, y, 20, QUIET);
+    y += 28;
+    DrawText(TextFormat("Black %d / 10    White %d / 10",
+                        b.captures(Player::Black), b.captures(Player::White)), x, y, 20, INK);
+    y += 48;
+
+    DrawText("AI thinking time", x, y, 20, QUIET);
+    y += 28;
+    if (g.thinking())
+        DrawText(TextFormat("%.1f ms ...", g.thinkingMs()), x, y, 34, QUIET);
+    else if (g.aiMs() < 0)
+        DrawText("-- ms", x, y, 34, INK);
+    else
+        DrawText(TextFormat("%.1f ms", g.aiMs()), x, y, 34, g.aiMs() > 500.0 ? ACCENT : INK);
+    y += 56;
+
+    if (g.suggestion() >= 0)
+        DrawText(TextFormat("Suggested move: %s", cellName(g.suggestion()).c_str()), x, y, 20, HINT);
+
+    const bool over = g.screen() == Screen::GameOver;
+    if (g.mode() == Mode::Hotseat && !over)
+        button(panelButton(0), "Suggest move (S)", g.humanCanPlay());
+    button(panelButton(1), over ? "Play again (R)" : "Restart (R)");
+    button(panelButton(2), "Menu (Esc)");
+}
+
+void drawMenu(const Game& g) {
+    const float cx = WIN_W / 2.0f;
+    textCentered("GOMOKU", cx, 120, 80, INK);
+    textCentered("19x19  -  five in a row or ten captures", cx, 215, 22, QUIET);
+
+    button(menuButton(0), "Player vs AI");
+    button(menuButton(1), g.human() == Player::Black ? "You play: Black (first)" : "You play: White (second)");
+    button(menuButton(2), "Two players (hotseat)");
+    button(menuButton(3), "Quit (Esc)");
+}
+
+}
+
+int Renderer::cellAt(Vector2 m) {
+    const int x = int(std::lround((m.x - ORIGIN) / float(SPACING)));
+    const int y = int(std::lround((m.y - ORIGIN) / float(SPACING)));
+    if (x < 0 || x >= N || y < 0 || y >= N)
+        return -1;
+    const Vector2 c = pos(toIdx(x, y));
+    const float dx = m.x - c.x, dy = m.y - c.y;
+    if (dx * dx + dy * dy > STONE_R * STONE_R)
+        return -1;
+    return toIdx(x, y);
+}
+
+void Renderer::draw(const Game& g) {
+    ClearBackground(BG);
+    if (g.screen() == Screen::Menu) {
+        drawMenu(g);
+        return;
+    }
+    drawBoard(g);
+    drawPanel(g);
+    if (g.screen() == Screen::GameOver)
+        drawBanner(g);
+}
