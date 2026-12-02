@@ -20,10 +20,12 @@ const Color BTN_HOT = {205, 190, 160, 255};
 constexpr float STONE_R = SPACING * 0.45f;
 constexpr int BOARD_END = ORIGIN + (N - 1) * SPACING;
 
+// Convert a flat board index into the pixel center of its intersection.
 Vector2 pos(int idx) {
     return {float(ORIGIN + idxX(idx) * SPACING), float(ORIGIN + idxY(idx) * SPACING)};
 }
 
+// Convert an index to the displayed Go-style coordinate (I is omitted).
 std::string cellName(int idx) {
     const int x = idxX(idx);
     return std::string(1, char('A' + x + (x >= 8 ? 1 : 0))) + std::to_string(N - idxY(idx));
@@ -31,6 +33,7 @@ std::string cellName(int idx) {
 
 const char* colorName(Player p) { return p == Player::Black ? "Black" : "White"; }
 
+// Draw a stone with optional transparency, used for hover previews too.
 void drawStone(Vector2 c, Player p, float alpha) {
     if (p == Player::Black) {
         DrawCircleV(c, STONE_R, Fade(BLACK, alpha));
@@ -41,10 +44,12 @@ void drawStone(Vector2 c, Player p, float alpha) {
     }
 }
 
+// Center a label horizontally around cx.
 void textCentered(const char* s, float cx, float y, int size, Color c) {
     DrawText(s, int(cx) - MeasureText(s, size) / 2, int(y), size, c);
 }
 
+// Draw a reusable button, changing its appearance on hover or when disabled.
 void button(Rectangle r, const char* label, bool enabled = true) {
     const bool hot = enabled && CheckCollisionPointRec(GetMousePosition(), r);
     DrawRectangleRounded(r, 0.25f, 8, hot ? BTN_HOT : BTN);
@@ -56,6 +61,7 @@ void drawBoard(const Game& g) {
     const int pad = SPACING;
     DrawRectangle(ORIGIN - pad, ORIGIN - pad, BOARD_END - ORIGIN + 2 * pad, BOARD_END - ORIGIN + 2 * pad, WOOD);
 
+    // Draw grid lines and coordinates over the board background.
     for (int i = 0; i < N; i++) {
         const float p = float(ORIGIN + i * SPACING);
         DrawLineEx({float(ORIGIN), p}, {float(BOARD_END), p}, 1.2f, LINE);
@@ -64,11 +70,13 @@ void drawBoard(const Game& g) {
         DrawText(letter, int(p) - 4, ORIGIN - pad + 6, 14, LINE);
         DrawText(std::to_string(N - i).c_str(), ORIGIN - pad + 6, int(p) - 7, 14, LINE);
     }
+    // Star points mark the standard 19x19 board reference intersections.
     static const int STARS[3] = {3, 9, 15};
     for (int sy : STARS)
         for (int sx : STARS)
             DrawCircleV(pos(toIdx(sx, sy)), 4.0f, LINE);
 
+    // Draw occupied cells, then overlays that identify recent/suggested moves.
     const Board& b = g.board();
     for (int i = 0; i < CELLS; i++)
         if (b.at(i) != Player::None)
@@ -115,6 +123,7 @@ void drawPanel(const Game& g) {
         DrawText("Two players (hotseat)", x, y, 18, QUIET);
     y += 44;
 
+    // The panel content depends on whether the match is active, over, or searching.
     if (g.screen() == Screen::GameOver) {
         DrawText("Game over", x, y, 26, ACCENT);
     } else if (g.thinking() && g.mode() == Mode::VsAI) {
@@ -171,6 +180,7 @@ void drawMenu(const Game& g) {
 }
 
 int Renderer::cellAt(Vector2 m) {
+    // Round to the nearest grid coordinate, then reject points too far from it.
     const int x = int(std::lround((m.x - ORIGIN) / float(SPACING)));
     const int y = int(std::lround((m.y - ORIGIN) / float(SPACING)));
     if (x < 0 || x >= N || y < 0 || y >= N)
@@ -184,6 +194,7 @@ int Renderer::cellAt(Vector2 m) {
 
 void Renderer::draw(const Game& g) {
     ClearBackground(BG);
+    // The menu replaces the board/panel; active games share the same play layout.
     if (g.screen() == Screen::Menu) {
         drawMenu(g);
         return;

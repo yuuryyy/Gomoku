@@ -10,6 +10,7 @@
 enum class Screen { Menu, Playing, GameOver };
 enum class Mode { VsAI, Hotseat };
 
+// Owns the match state and translates user/AI actions into board updates.
 class Game {
 public:
     Game();
@@ -60,10 +61,13 @@ private:
     int suggestion_ = -1;
     double aiMs_ = -1.0;
 
+    // Search runs on a private board copy so it never races with UI mutations.
     std::thread worker_;
     std::atomic<bool> thinking_{false};
     std::atomic<bool> ready_{false};
+    // Distinguishes an AI turn from a requested hotseat hint when search finishes.
     bool resultIsSuggestion_ = false;
     SearchInfo result_;
+    // Start time used to show live thinking duration in the UI.
     std::chrono::steady_clock::time_point started_;
 };

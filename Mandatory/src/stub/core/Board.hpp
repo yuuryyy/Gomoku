@@ -3,21 +3,30 @@
 #include <array>
 #include "Types.hpp"
 
-class Board {
-public:
-    Board();
+// Stores the position and rules state required by gameplay and search.
+class Board
+{
+    private:
+        // Board cells use the shared row-major index from Types.hpp.
+        std::array<Player, CELLS>   _cells;
+        Player                      _toMove;
+        // Counts captured stones, so each captured pair adds two.
+        int                         _captures[3];
+        // Reserved for search caching; currently initialized but not maintained.
+        uint64_t                    _hash;
 
-    Player at(int idx) const        { return cells_[idx]; }
-    Player toMove() const           { return toMove_; }
-    int captures(Player p) const    { return captures_[int(p)]; }
-    uint64_t hash() const           { return 0; }
-    bool isLegal(Move m) const;
-    UndoInfo play(Move m);
-    void undo(const UndoInfo& u);
-    Player winner() const;
+    public:
+        Board();
 
-private:
-    std::array<Player, CELLS> cells_;
-    Player toMove_;
-    int captures_[3];
+        // Read-only accessors let rendering and search inspect the position.
+        Player at(int idx) const        { return _cells[idx]; }
+        Player toMove() const           { return _toMove; }
+        int captures(Player p) const    { return _captures[int(p)]; }
+        uint64_t hash() const           { return _hash; }
+        // play() returns a delta that undo() can use to restore the prior position.
+        bool isLegal(Move m) const;
+        UndoInfo play(Move m);
+        void undo(const UndoInfo& u);
+        Player winner() const;
+
 };

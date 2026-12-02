@@ -7,6 +7,7 @@
 
 class Board;
 
+// Summary returned by a search, including optional diagnostics for the UI/debugging.
 struct SearchInfo {
     Move best;
     int score = 0, depth = 0;
@@ -16,4 +17,5 @@ struct SearchInfo {
     std::vector<Move> pv;
 };
 
+// Select a move for the side to move; limits are supplied by the game controller.
 SearchInfo findBestMove(Board& b, int timeLimitMs, int maxDepth);

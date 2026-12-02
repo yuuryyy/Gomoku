@@ -7,6 +7,7 @@
 int main() {
     try 
     {
+        // Keep normal gameplay quiet and enable smoother window rendering.
         SetTraceLogLevel(LOG_WARNING);
         SetConfigFlags(FLAG_MSAA_4X_HINT);
         InitWindow(layout::WIN_W, layout::WIN_H, "Gomoku");
@@ -16,9 +17,11 @@ int main() {
             return 1;
         }
         SetTargetFPS(60);
+        // Escape is handled by Game so it can return to the menu before quitting.
         SetExitKey(KEY_NULL);
 
         Game game;
+        // Each frame processes input/state first, then draws the updated game.
         while (!WindowShouldClose() && !game.wantsQuit())
         {
             game.update();
@@ -30,12 +33,14 @@ int main() {
     }
     catch (const std::exception& e)
     {
+        // Report failures and release raylib resources if initialization succeeded.
         std::cerr << "Error: " << e.what() << '\n';
         if (IsWindowReady()) CloseWindow();
         return 1;
     }
     catch (...)
     {
+        // Also handle non-standard exceptions without silently exiting.
         std::cerr << "Error: unknown failure\n";
         if (IsWindowReady()) CloseWindow();
         return 1;
