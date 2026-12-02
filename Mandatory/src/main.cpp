@@ -8,8 +8,8 @@ int main() {
     try 
     {
         // Keep normal gameplay quiet and enable smoother window rendering.
-        SetTraceLogLevel(LOG_WARNING);
-        SetConfigFlags(FLAG_MSAA_4X_HINT);
+        SetTraceLogLevel(LOG_WARNING);//sets log level to reduce console noise
+        SetConfigFlags(FLAG_MSAA_4X_HINT);// configure window behavior
         InitWindow(layout::WIN_W, layout::WIN_H, "Gomoku");
         if (!IsWindowReady())
         {
@@ -18,7 +18,7 @@ int main() {
         }
         SetTargetFPS(60);
         // Escape is handled by Game so it can return to the menu before quitting.
-        SetExitKey(KEY_NULL);
+        SetExitKey(KEY_NULL);//disabling the default exit key so we can handle the input
 
         Game game;
         // Each frame processes input/state first, then draws the updated game.

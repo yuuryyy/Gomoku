@@ -17,49 +17,49 @@ namespace {
     // Find a legal fallback in case the AI returns an invalid move.
     int anyLegal(const Board& b) {
         for (int i = 0; i < CELLS; i++)
-            if (b.isLegal(Move{int16_t(i)}))
-                return i;
+        if (b.isLegal(Move{int16_t(i)}))
+        return i;
         return -1;
     }
-
+    
 }
 
-Game::Game() {}
-
-Game::~Game() { waitForAI(); }
-
-double Game::thinkingMs() const
-{
-    if (!thinking_)
-        return 0.0;
-    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started_).count();
+Game::Game(): screen_(Screen::Menu), mode_(Mode::VsAI), human_(Player::Black), winner_(Player::None), byCapture_(false), draw_(false), quit_(false), last_(-1), hover_(-1), moves_(0), suggestion_(-1), aiMs_(-1.0), thinking_(false), ready_(false), resultIsSuggestion_(false)
+{    
 }
 
-bool Game::humanCanPlay() const
+void Game::startGame(Mode m)
 {
-    // Prevent input while searching or when the AI owns the current turn.
-    if (screen_ != Screen::Playing || thinking_)
-        return false;
-    return mode_ == Mode::Hotseat || board_.toMove() == human_;
+    // Join any old search before replacing the board it was based on.
+    waitForAI();
+    board_ = Board();
+    mode_ = m;
+    screen_ = Screen::Playing;
+    winner_ = Player::None;
+    byCapture_ = draw_ = false;
+    last_ = suggestion_ = -1;
+    moves_ = 0;
+    aiMs_ = -1.0;
 }
 
-void Game::update()
+void Game::playMove(int idx)
 {
-    // Consume a completed search before handling this frame's user input.
-    pollAI();
-    hover_ = Renderer::cellAt(GetMousePosition());
+    // Board::play advances the turn and applies any captures for this move.
+    board_.play(Move{int16_t(idx)});
+    last_ = idx;
+    suggestion_ = -1;
+    moves_++;
 
-    switch (screen_) {
-        case Screen::Menu:     handleMenu(); break;
-        case Screen::Playing:  handlePlaying(); break;
-        case Screen::GameOver: handleGameOver(); break;
+    winner_ = board_.winner();
+    if (winner_ != Player::None) {
+        byCapture_ = board_.captures(winner_) >= WIN_CAPTURES;
+        screen_ = Screen::GameOver;
+    } else if (anyLegal(board_) < 0) {
+        // No empty legal cell remains and neither player has already won.
+        draw_ = true;
+        screen_ = Screen::GameOver;
     }
-
-    // In AI mode, automatically search whenever it becomes the computer's turn.
-    if (screen_ == Screen::Playing && mode_ == Mode::VsAI && !thinking_ && board_.toMove() != human_)
-        startAI(false);
 }
-
 void Game::handleMenu()
 {
     // Button indexes correspond to the menuButton positions drawn by Renderer.
@@ -104,38 +104,6 @@ void Game::handleGameOver()
         screen_ = Screen::Menu;
 }
 
-void Game::startGame(Mode m)
-{
-    // Join any old search before replacing the board it was based on.
-    waitForAI();
-    board_ = Board();
-    mode_ = m;
-    screen_ = Screen::Playing;
-    winner_ = Player::None;
-    byCapture_ = draw_ = false;
-    last_ = suggestion_ = -1;
-    moves_ = 0;
-    aiMs_ = -1.0;
-}
-
-void Game::playMove(int idx)
-{
-    // Board::play advances the turn and applies any captures for this move.
-    board_.play(Move{int16_t(idx)});
-    last_ = idx;
-    suggestion_ = -1;
-    moves_++;
-
-    winner_ = board_.winner();
-    if (winner_ != Player::None) {
-        byCapture_ = board_.captures(winner_) >= WIN_CAPTURES;
-        screen_ = Screen::GameOver;
-    } else if (anyLegal(board_) < 0) {
-        // No empty legal cell remains and neither player has already won.
-        draw_ = true;
-        screen_ = Screen::GameOver;
-    }
-}
 
 void Game::startAI(bool asSuggestion)
 {
@@ -199,4 +167,45 @@ void Game::waitForAI()
         worker_.join();
     thinking_ = false;
     ready_ = false;
+}
+
+
+
+
+double Game::thinkingMs() const
+{
+    if (!thinking_)
+        return 0.0;
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started_).count();
+}
+
+bool Game::humanCanPlay() const
+{
+    // Prevent input while searching or when the AI owns the current turn.
+    if (screen_ != Screen::Playing || thinking_)
+        return false;
+    return mode_ == Mode::Hotseat || board_.toMove() == human_;
+}
+
+void Game::update()
+{
+    // Consume a completed search before handling this frame's user input.
+    pollAI();
+    hover_ = Renderer::cellAt(GetMousePosition());
+
+    switch (screen_) {
+        case Screen::Menu:     handleMenu(); break;
+        case Screen::Playing:  handlePlaying(); break;
+        case Screen::GameOver: handleGameOver(); break;
+    }
+
+    // In AI mode, automatically search whenever it becomes the computer's turn.
+    if (screen_ == Screen::Playing && mode_ == Mode::VsAI && !thinking_ && board_.toMove() != human_)
+        startAI(false);
+}
+
+
+Game::~Game()
+{
+    waitForAI();
 }
