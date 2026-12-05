@@ -5,6 +5,14 @@
 
 using namespace layout;
 
+Rectangle layout::menuButton(int i) {
+    return {WIN_W / 2.0f - 170, 300.0f + i * 80, 340, 60};
+}
+
+Rectangle layout::panelButton(int i) {
+    return {float(PANEL_X), 590.0f + i * 58, 270, 46};
+}
+
 namespace {
 
 const Color BG      = {245, 240, 230, 255};
@@ -77,30 +85,30 @@ void drawBoard(const Game& g) {
             DrawCircleV(pos(toIdx(sx, sy)), 4.0f, LINE);
 
     // Draw occupied cells, then overlays that identify recent/suggested moves.
-    const Board& b = g.board();
+    const Board& b = g.getboard();
     for (int i = 0; i < CELLS; i++)
-        if (b.at(i) != Player::None)
-            drawStone(pos(i), b.at(i), 1.0f);
+        if (b.getAt(i) != Player::None)
+            drawStone(pos(i), b.getAt(i), 1.0f);
 
-    if (g.lastMove() >= 0 && b.at(g.lastMove()) != Player::None)
-        DrawCircleV(pos(g.lastMove()), 4.5f, ACCENT);
+    if (g.getlastMove() >= 0 && b.getAt(g.getlastMove()) != Player::None)
+        DrawCircleV(pos(g.getlastMove()), 4.5f, ACCENT);
 
-    if (g.suggestion() >= 0) {
-        DrawRing(pos(g.suggestion()), STONE_R - 3, STONE_R + 1, 0, 360, 32, HINT);
+    if (g.getsuggestion() >= 0) {
+        DrawRing(pos(g.getsuggestion()), STONE_R - 3, STONE_R + 1, 0, 360, 32, HINT);
     }
 
-    if (g.humanCanPlay() && g.hover() >= 0 && b.isLegal(Move{int16_t(g.hover())}))
-        drawStone(pos(g.hover()), b.toMove(), 0.4f);
+    if (g.humanCanPlay() && g.gethover() >= 0 && b.isLegal(Move{int16_t(g.gethover())}))
+        drawStone(pos(g.gethover()), b.getToMove(), 0.4f);
 }
 
 void drawBanner(const Game& g) {
     std::string title, reason;
-    if (g.isDraw()) {
+    if (g.getisDraw()) {
         title = "Draw!";
         reason = "the board is full";
     } else {
-        title = std::string(colorName(g.winner())) + " wins!";
-        reason = g.byCapture() ? "by capture (10 stones)" : "by alignment (5 in a row)";
+        title = std::string(colorName(g.getwinner())) + " wins!";
+        reason = g.getbyCapture() ? "by capture (10 stones)" : "by alignment (5 in a row)";
     }
     const Rectangle r = {float(PANEL_X), 440, 270, 100};
     const float cx = r.x + r.width / 2;
@@ -111,56 +119,56 @@ void drawBanner(const Game& g) {
 }
 
 void drawPanel(const Game& g) {
-    const Board& b = g.board();
+    const Board& b = g.getboard();
     const int x = PANEL_X;
     int y = ORIGIN - SPACING;
 
     DrawText("GOMOKU", x, y, 40, INK);
     y += 50;
-    if (g.mode() == Mode::VsAI)
-        DrawText(TextFormat("vs AI  -  you play %s", colorName(g.human())), x, y, 18, QUIET);
+    if (g.getmode() == Mode::VsAI)
+        DrawText(TextFormat("vs AI  -  you play %s", colorName(g.gethuman())), x, y, 18, QUIET);
     else
         DrawText("Two players (hotseat)", x, y, 18, QUIET);
     y += 44;
 
     // The panel content depends on whether the match is active, over, or searching.
-    if (g.screen() == Screen::GameOver) {
+    if (g.getScreen() == Screen::GameOver) {
         DrawText("Game over", x, y, 26, ACCENT);
-    } else if (g.thinking() && g.mode() == Mode::VsAI) {
+    } else if (g.getthinking() && g.getmode() == Mode::VsAI) {
         DrawText("AI is thinking...", x, y, 26, INK);
     } else {
         DrawText("Turn:", x, y, 26, INK);
-        drawStone({float(x + 110), float(y + 13)}, b.toMove(), 1.0f);
-        DrawText(colorName(b.toMove()), x + 135, y, 26, INK);
+        drawStone({float(x + 110), float(y + 13)}, b.getToMove(), 1.0f);
+        DrawText(colorName(b.getToMove()), x + 135, y, 26, INK);
     }
     y += 54;
 
-    DrawText(TextFormat("Moves: %d", g.moves()), x, y, 22, INK);
-    if (g.lastMove() >= 0)
-        DrawText(TextFormat("Last: %s", cellName(g.lastMove()).c_str()), x + 140, y, 22, INK);
+    DrawText(TextFormat("Moves: %d", g.getmoves()), x, y, 22, INK);
+    if (g.getlastMove() >= 0)
+        DrawText(TextFormat("Last: %s", cellName(g.getlastMove()).c_str()), x + 140, y, 22, INK);
     y += 40;
 
     DrawText("Captured stones", x, y, 20, QUIET);
     y += 28;
     DrawText(TextFormat("Black %d / 10    White %d / 10",
-                        b.captures(Player::Black), b.captures(Player::White)), x, y, 20, INK);
+                        b.getCaptures(Player::Black), b.getCaptures(Player::White)), x, y, 20, INK);
     y += 48;
 
     DrawText("AI thinking time", x, y, 20, QUIET);
     y += 28;
-    if (g.thinking())
-        DrawText(TextFormat("%.1f ms ...", g.thinkingMs()), x, y, 34, QUIET);
-    else if (g.aiMs() < 0)
+    if (g.getthinking())
+        DrawText(TextFormat("%.1f ms ...", g.getthinkingMs()), x, y, 34, QUIET);
+    else if (g.getaiMs() < 0)
         DrawText("-- ms", x, y, 34, INK);
     else
-        DrawText(TextFormat("%.1f ms", g.aiMs()), x, y, 34, g.aiMs() > 500.0 ? ACCENT : INK);
+        DrawText(TextFormat("%.1f ms", g.getaiMs()), x, y, 34, g.getaiMs() > 500.0 ? ACCENT : INK);
     y += 56;
 
-    if (g.suggestion() >= 0)
-        DrawText(TextFormat("Suggested move: %s", cellName(g.suggestion()).c_str()), x, y, 20, HINT);
+    if (g.getsuggestion() >= 0)
+        DrawText(TextFormat("Suggested move: %s", cellName(g.getsuggestion()).c_str()), x, y, 20, HINT);
 
-    const bool over = g.screen() == Screen::GameOver;
-    if (g.mode() == Mode::Hotseat && !over)
+    const bool over = g.getScreen() == Screen::GameOver;
+    if (g.getmode() == Mode::Hotseat && !over)
         button(panelButton(0), "Suggest move (S)", g.humanCanPlay());
     button(panelButton(1), over ? "Play again (R)" : "Restart (R)");
     button(panelButton(2), "Menu (Esc)");
@@ -172,7 +180,7 @@ void drawMenu(const Game& g) {
     textCentered("19x19  -  five in a row or ten captures", cx, 215, 22, QUIET);
 
     button(menuButton(0), "Player vs AI");
-    button(menuButton(1), g.human() == Player::Black ? "You play: Black (first)" : "You play: White (second)");
+    button(menuButton(1), g.gethuman() == Player::Black ? "You play: Black (first)" : "You play: White (second)");
     button(menuButton(2), "Two players (hotseat)");
     button(menuButton(3), "Quit (Esc)");
 }
@@ -195,12 +203,12 @@ int Renderer::cellAt(Vector2 m) {
 void Renderer::draw(const Game& g) {
     ClearBackground(BG);
     // The menu replaces the board/panel; active games share the same play layout.
-    if (g.screen() == Screen::Menu) {
+    if (g.getScreen() == Screen::Menu) {
         drawMenu(g);
         return;
     }
     drawBoard(g);
     drawPanel(g);
-    if (g.screen() == Screen::GameOver)
+    if (g.getScreen() == Screen::GameOver)
         drawBanner(g);
 }

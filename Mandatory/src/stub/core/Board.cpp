@@ -14,14 +14,67 @@ namespace
     }
 }
 
-Board::Board() : _toMove(Player::Black), _captures{0, 0, 0}, _hash(0) {
+Board::Board() {
     // A new game starts with an empty board and Black to move.
-    _cells.fill(Player::None);
+    std::array<Player, CELLS> cells{};
+    cells.fill(Player::None);
+    setCells(cells);
+    setToMove(Player::Black);
+    setCaptures(std::array<int, 3>{});
+    setHash(0);
+}
+
+const std::array<Player, CELLS>& Board::getCells() const {
+    return _cells;
+}
+
+void Board::setCells(const std::array<Player, CELLS>& cells) {
+    _cells = cells;
+}
+
+Player Board::getAt(int idx) const {
+    return getCells()[idx];
+}
+
+void Board::setAt(int idx, Player player) {
+    _cells[idx] = player;
+}
+
+Player Board::getToMove() const {
+    return _toMove;
+}
+
+void Board::setToMove(Player player) {
+    _toMove = player;
+}
+
+const std::array<int, 3>& Board::getCaptures() const {
+    return _captures;
+}
+
+int Board::getCaptures(Player player) const {
+    return getCaptures()[int(player)];
+}
+
+void Board::setCaptures(const std::array<int, 3>& captures) {
+    _captures = captures;
+}
+
+void Board::setCaptures(Player player, int count) {
+    _captures[int(player)] = count;
+}
+
+uint64_t Board::getHash() const {
+    return _hash;
+}
+
+void Board::setHash(uint64_t hash) {
+    _hash = hash;
 }
 
 bool Board::isLegal(Move m) const {
     // A move is legal when its flattened index is valid and the cell is empty.
-    return m.idx >= 0 && m.idx < CELLS && _cells[m.idx] == Player::None;
+    return m.idx >= 0 && m.idx < CELLS && getAt(m.idx) == Player::None;
 }
 
 
@@ -29,8 +82,8 @@ UndoInfo Board::play(Move m) {
     // Zero initialization clears the capture mask and captured-index buffer.
     UndoInfo u{};
     u.m = m;
-    const Player me = _toMove, opp = opponent(me);
-    _cells[m.idx] = me;
+    const Player me = getToMove(), opp = opponent(me);
+    setAt(m.idx, me);
 
     const int x = idxX(m.idx), y = idxY(m.idx);
     int k = 0;
@@ -48,52 +101,53 @@ UndoInfo Board::play(Move m) {
         const int b = toIdx(x + 2 * DX[d], y + 2 * DY[d]);
 
         // A matching pair is removed and recorded so this move can be undone.
-        if (_cells[a] == opp && _cells[b] == opp && _cells[toIdx(x3, y3)] == me)
+        if (getAt(a) == opp && getAt(b) == opp && getAt(toIdx(x3, y3)) == me)
         {
-            _cells[a] = _cells[b] = Player::None;
+            setAt(a, Player::None);
+            setAt(b, Player::None);
             u.capturedMask |= uint8_t(1u << d);
             u.capturedIdx[k++] = int16_t(a);
             u.capturedIdx[k++] = int16_t(b);
-            _captures[int(me)] += 2;
+            setCaptures(me, getCaptures(me) + 2);
         }
     }
     // Captures are resolved before passing the turn to the opponent.
-    _toMove = opp;
+    setToMove(opp);
     return u;
 }
 
 void Board::undo(const UndoInfo& u) {
     // The placed stone identifies who made the move; captured stones belonged to their opponent.
-    const Player me = _cells[u.m.idx], opp = opponent(me);
+    const Player me = getAt(u.m.idx), opp = opponent(me);
     int k = 0;
     // Restore only the pairs marked by play(), in the same direction order.
     for (int d = 0; d < 8; d++) {
         if (u.capturedMask & (1u << d)) {
-            _cells[u.capturedIdx[k++]] = opp;
-            _cells[u.capturedIdx[k++]] = opp;
-            _captures[int(me)] -= 2;
+            setAt(u.capturedIdx[k++], opp);
+            setAt(u.capturedIdx[k++], opp);
+            setCaptures(me, getCaptures(me) - 2);
         }
     }
-    _cells[u.m.idx] = Player::None;
-    _toMove = me;
+    setAt(u.m.idx, Player::None);
+    setToMove(me);
 }
 
 Player Board::winner() const {
     // A capture victory can be checked directly from the running capture totals.
     for (Player p : {Player::Black, Player::White})
-        if (_captures[int(p)] >= WIN_CAPTURES)
+        if (getCaptures(p) >= WIN_CAPTURES)
             return p;
 
     // Four axes cover every line orientation; the scan counts forward from each stone.
     for (int y = 0; y < N; y++)
         for (int x = 0; x < N; x++) {
-            const Player p = _cells[toIdx(x, y)];
+            const Player p = getAt(toIdx(x, y));
             if (p == Player::None)
                 continue;
             for (int d = 0; d < 4; d++) {
                 int n = 1;
                 while (n < WIN_LENGTH && inside(x + n * DX[d], y + n * DY[d])
-                       && _cells[toIdx(x + n * DX[d], y + n * DY[d])] == p)
+                       && getAt(toIdx(x + n * DX[d], y + n * DY[d])) == p)
                     n++;
                 if (n >= WIN_LENGTH)
                     return p;

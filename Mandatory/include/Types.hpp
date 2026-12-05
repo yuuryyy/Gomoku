@@ -32,12 +32,9 @@ struct UndoInfo
 };
 
 // Returns the other color, leaving None unchanged.
-inline Player opponent(Player p)
-{
-    return p == Player::Black ? Player::White : p == Player::White ? Player::Black : Player::None;
-}
+Player opponent(Player p);
 
 // Convert between 2D board coordinates and the row-major flat cell index.
-inline int toIdx(int x, int y) { return y * N + x; }
-inline int idxX(int idx) { return idx % N; }
-inline int idxY(int idx) { return idx / N; }
+int toIdx(int x, int y);
+int idxX(int idx);
+int idxY(int idx);

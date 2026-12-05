@@ -12,8 +12,8 @@ namespace layout {
     constexpr int SPACING = 37;
     constexpr int PANEL_X = 790;
 
-    inline Rectangle menuButton(int i)  { return {WIN_W / 2.0f - 170, 300.0f + i * 80, 340, 60}; }
-    inline Rectangle panelButton(int i) { return {float(PANEL_X), 590.0f + i * 58, 270, 46}; }
+    Rectangle menuButton(int i);
+    Rectangle panelButton(int i);
 }
 
 namespace Renderer {

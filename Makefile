@@ -12,6 +12,7 @@ RAYLIB    ?= $(if $(wildcard lib/raylib/include/raylib.h),lib/raylib,$(shell bre
 INCLUDES  = -IMandatory/include -IMandatory/src -IMandatory/src/stub -isystem $(RAYLIB)/include
 LDFLAGS = -L$(RAYLIB)/lib -Wl,-rpath,'$$ORIGIN/lib/raylib/lib' -lraylib -lGL -lm -lpthread -ldl -lrt -lX11
 SRCS      = Mandatory/src/main.cpp \
+            Mandatory/include/Types.cpp \
             Mandatory/src/ui/Game.cpp \
             Mandatory/src/ui/Renderer.cpp
 
