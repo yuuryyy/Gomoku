@@ -61,7 +61,6 @@ re: fclean all
 
 commit:
 	@if [ -z "$(ARGS)" ]; then echo "Error: Missing commit message. Usage: make commit 'your message'"; exit 1; fi
-	cp .env .env.example || true
 	git add .
 	git status
 	@printf "Do you want to commit? [y/N] " && read ans && [ $${ans:-N} = y ]
