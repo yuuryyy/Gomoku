@@ -1,4 +1,6 @@
 #include "core/Board.hpp"
+#include <algorithm>
+#include <random>
 
 namespace
 {
@@ -12,10 +14,31 @@ namespace
     {
         return x >= 0 && x < N && y >= 0 && y < N;
     }
+
+    // Deterministic Zobrist random keys
+    uint64_t ZOBRIST_PIECES[CELLS][3];
+    uint64_t ZOBRIST_TURN;
+    bool zobristInitialized = false;
+
+    void initZobrist()
+    {
+        if (zobristInitialized)
+            return;
+        std::mt19937_64 rng(42424242ULL);
+        for (int i = 0; i < CELLS; i++)
+        {
+            ZOBRIST_PIECES[i][0] = 0;            // Player::None
+            ZOBRIST_PIECES[i][1] = rng();        // Player::Black
+            ZOBRIST_PIECES[i][2] = rng();        // Player::White
+        }
+        ZOBRIST_TURN = rng();
+        zobristInitialized = true;
+    }
 }
 
 Board::Board(): _cells{}, _toMove(Player::Black), _captures{}, _hash(0)
 {
+    initZobrist();
     _cells.fill(Player::None);
 }
 
@@ -27,12 +50,10 @@ void Board::setCells(const std::array<Player, CELLS>& cells) {
     _cells = cells;
 }
 
-
 //get a player at a specific index
 Player Board::getAt(int idx) const
 {
-    Player p = getCells()[idx];
-    return p;
+    return _cells[idx];
 }
 
 void Board::setAt(int idx, Player player) {
@@ -72,10 +93,9 @@ void Board::setHash(uint64_t hash) {
 }
 
 // Implementation for checking if a move would result in a capture
-bool Board::wouldCapture(Move m) const
+bool Board::wouldCapture(Move m, Player p) const
 {
-    const Player me = _toMove;
-    const Player opp = opponent(me);
+    const Player opp = opponent(p);
     const int x = idxX(m.idx);
     const int y = idxY(m.idx);
 
@@ -89,13 +109,13 @@ bool Board::wouldCapture(Move m) const
         const int a = toIdx(x + DX[d], y + DY[d]);
         const int b = toIdx(x + 2 * DX[d], y + 2 * DY[d]);
 
-        if (_cells[a] == opp && _cells[b] == opp && _cells[toIdx(x3, y3)] == me)
+        if (_cells[a] == opp && _cells[b] == opp && _cells[toIdx(x3, y3)] == p)
             return true;
     }
     return false;
 }
 
-    // Implementation for checking free-three condition
+// Implementation for checking free-three condition
 bool Board::isFreeThree(int idx, Player p, int d) const
 {
     const int x = idxX(idx);
@@ -114,7 +134,7 @@ bool Board::isFreeThree(int idx, Player p, int d) const
             line[pos] = 1;
         else if (_cells[toIdx(nx, ny)] == Player::None)
             line[pos] = 0;
-            else
+        else
             line[pos] = -1;
     }
 
@@ -136,12 +156,11 @@ bool Board::isFreeThree(int idx, Player p, int d) const
     return false;
 }
 
-
 // Implementation for checking double-three condition
 bool Board::isDoubleThree(Move m, Player p) const
 {
     int count = 0;
-    for (int d = 0; d < 4 ; d++)
+    for (int d = 0; d < 4; d++)
     {
         if (isFreeThree(m.idx, p, d))
             count++;
@@ -156,47 +175,116 @@ bool Board::isDoubleThree(Move m, Player p) const
 bool Board::isLegal(Move m) const
 {
     return (m.idx >= 0 && m.idx < CELLS && getAt(m.idx) == Player::None) 
-        && (!isDoubleThree(m, _toMove) || wouldCapture(m));
+        && (!isDoubleThree(m, _toMove) || wouldCapture(m, _toMove));
 }
 
-Player Board::winner() const {
-    // A capture victory can be checked directly from the running capture totals.
+bool Board::canBreakFive(int startx, int starty, int d, int len, Player opp) const
+{
+    const Player p = opponent(opp);
+
+    // checking for 10 captures break
+    if (_captures[int(opp)] >= 8)
+    {
+        for (int idx = 0; idx < CELLS; idx++)
+        {
+            if (_cells[idx] == Player::None && wouldCapture(Move{int16_t(idx)}, opp))
+                return true;
+        }
+    }
+
+    for (int k = 0; k < len; k++)
+    {
+        const int sx = startx + k * DX[d];
+        const int sy = starty + k * DY[d];
+
+        for (int d2 = 0; d2 < 8; d2++)
+        {
+            const int mxA   = sx - DX[d2],     myA   = sy - DY[d2];
+            const int p2xA  = sx + DX[d2],     p2yA  = sy + DY[d2];
+            const int oppxA = sx + 2 * DX[d2], oppyA = sy + 2 * DY[d2];
+
+            if (inside(mxA, myA) && inside(oppxA, oppyA))
+            {
+                if (_cells[toIdx(mxA, myA)] == Player::None &&
+                    _cells[toIdx(p2xA, p2yA)] == p &&
+                    _cells[toIdx(oppxA, oppyA)] == opp)
+                {
+                    return true; 
+                }
+            }
+
+            const int mxB   = sx - 2 * DX[d2], myB   = sy - 2 * DY[d2];
+            const int p1xB  = sx - DX[d2],     p1yB  = sy - DY[d2];
+            const int oppxB = sx + DX[d2],     oppyB = sy + DY[d2];
+
+            if (inside(mxB, myB) && inside(oppxB, oppyB))
+            {
+                if (_cells[toIdx(mxB, myB)] == Player::None &&
+                    _cells[toIdx(p1xB, p1yB)] == p &&
+                    _cells[toIdx(oppxB, oppyB)] == opp)
+                {
+                    return true;
+                }
+            }
+        }
+    }
+
+    return false;
+}
+
+// Implementation for determining the winner of the game
+Player Board::winner() const
+{
     for (Player p : {Player::Black, Player::White})
+    {
         if (getCaptures(p) >= WIN_CAPTURES)
             return p;
+    }
 
-    // Four axes cover every line orientation; the scan counts forward from each stone.
     for (int y = 0; y < N; y++)
-        for (int x = 0; x < N; x++) {
+    {
+        for (int x = 0; x < N; x++)
+        {
             const Player p = getAt(toIdx(x, y));
             if (p == Player::None)
                 continue;
-            for (int d = 0; d < 4; d++) {
+
+            for (int d = 0; d < 4; d++)
+            {
                 int n = 1;
                 while (n < WIN_LENGTH && inside(x + n * DX[d], y + n * DY[d])
                        && getAt(toIdx(x + n * DX[d], y + n * DY[d])) == p)
+                {
                     n++;
+                }
+
                 if (n >= WIN_LENGTH)
-                    return p;
+                {
+                    const Player opp = opponent(p);
+                    if (_toMove == opp && canBreakFive(x, y, d, n, opp))
+                        return Player::None;
+                    else
+                        return p;
+                }
             }
         }
+    }
     return Player::None;
 }
 
 UndoInfo Board::play(Move m)
 {
-    // Zero initialization clears the capture mask and captured-index buffer.
     UndoInfo u{};
     u.m = m;
     const Player me = _toMove, opp = opponent(me);
     setAt(m.idx, me);
+    _hash ^= ZOBRIST_PIECES[m.idx][int(me)];
 
     const int x = idxX(m.idx), y = idxY(m.idx);
     int k = 0;
     // Look for [new stone, opponent, opponent, friendly anchor] in each direction.
     for (int d = 0; d < 8; d++)
     {
-        // The anchor is three steps away; reject directions that leave the board.
         const int x3 = x + 3 * DX[d];
         const int y3 = y + 3 * DY[d];
 
@@ -211,29 +299,38 @@ UndoInfo Board::play(Move m)
         {
             setAt(a, Player::None);
             setAt(b, Player::None);
+            _hash ^= ZOBRIST_PIECES[a][int(opp)];
+            _hash ^= ZOBRIST_PIECES[b][int(opp)];
             u.capturedMask |= uint8_t(1u << d);
             u.capturedIdx[k++] = int16_t(a);
             u.capturedIdx[k++] = int16_t(b);
             setCaptures(me, getCaptures(me) + 2);
         }
     }
-    // Captures are resolved before passing the turn to the opponent.
     setToMove(opp);
+    _hash ^= ZOBRIST_TURN;
     return u;
 }
 
-void Board::undo(const UndoInfo& u) {
-    // The placed stone identifies who made the move; captured stones belonged to their opponent.
+void Board::undo(const UndoInfo& u)
+{
     const Player me = getAt(u.m.idx), opp = opponent(me);
     int k = 0;
-    // Restore only the pairs marked by play(), in the same direction order.
-    for (int d = 0; d < 8; d++) {
-        if (u.capturedMask & (1u << d)) {
-            setAt(u.capturedIdx[k++], opp);
-            setAt(u.capturedIdx[k++], opp);
+    for (int d = 0; d < 8; d++)
+    {
+        if (u.capturedMask & (1u << d))
+        {
+            const int a = u.capturedIdx[k++];
+            const int b = u.capturedIdx[k++];
+            setAt(a, opp);
+            setAt(b, opp);
+            _hash ^= ZOBRIST_PIECES[a][int(opp)];
+            _hash ^= ZOBRIST_PIECES[b][int(opp)];
             setCaptures(me, getCaptures(me) - 2);
         }
     }
     setAt(u.m.idx, Player::None);
+    _hash ^= ZOBRIST_PIECES[u.m.idx][int(me)];
     setToMove(me);
+    _hash ^= ZOBRIST_TURN;
 }

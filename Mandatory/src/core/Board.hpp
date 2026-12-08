@@ -15,8 +15,8 @@ class Board
         // Internal helpers for move legality and winner detection.
         bool    isFreeThree(int idx, Player p, int d) const;
         bool    isDoubleThree(Move m, Player p) const;
-        bool    canBreakFive(Player opp) const;
-        bool    wouldCapture(Move m) const;
+        bool    canBreakFive(int startx,  int starty, int d, int len, Player opp) const;
+        bool    wouldCapture(Move m, Player p) const;
 
     public:
 

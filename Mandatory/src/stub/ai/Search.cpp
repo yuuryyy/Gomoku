@@ -5,6 +5,8 @@
 
 SearchInfo findBestMove(Board& b, int timeLimitMs, int maxDepth)
 {
+    (void)timeLimitMs; // Silences unused parameter warning
+    (void)maxDepth;  
     const auto      start = std::chrono::steady_clock::now();
     SearchInfo      info;
 
