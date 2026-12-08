@@ -4,7 +4,7 @@ ARGS := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
 NAME      = Gomoku
 
 CXX       = c++
-CXXFLAGS  = -std=c++17 -Wall -Wextra -Werror -O3
+CXXFLAGS  = -std=c++17 -Wall -Wextra -Werror -O3 
 DEPFLAGS  = -MMD -MP
 
 RAYLIB    ?= $(if $(wildcard lib/raylib/include/raylib.h),lib/raylib,$(shell brew --prefix raylib 2>/dev/null))

@@ -16,17 +16,17 @@ class Board
         bool    isFreeThree(int idx, Player p, int d) const;
         bool    isDoubleThree(Move m, Player p) const;
         bool    canBreakFive(int startx,  int starty, int d, int len, Player opp) const;
-        bool    wouldCapture(Move m, Player p) const;
-
-    public:
-
+        
+        public:
+        
         Board();
         Board(const Board& other) = default;
         Board& operator=(const Board& other) = default;
         ~Board() = default;
-
-
+        
+        
         // Accessors and mutators for the board state.
+        bool                                wouldCapture(Move m, Player p) const;
         const std::array<Player, CELLS>&    getCells() const;
         void                                setCells(const std::array<Player, CELLS>& cells);
         Player                              getAt(int idx) const;
