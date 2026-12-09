@@ -4,7 +4,9 @@ A 19x19 Gomoku game in C++17 with a Min-Max AI (negamax + alpha-beta pruning)
 and a raylib graphical interface.
 
 - **Player vs AI**: you play Black (first) or White.
-- **Hotseat**: two humans on the same computer, with an AI move suggestion.
+- **Hotseat**: two humans on the same computer.
+- **Hint button** (key `S`, both modes): the AI shows where the current
+  player should play (a faded stone with a pulsing ring). Click again to hide it.
 - **Rules**: five or more in a row wins, pair captures (10 captured stones
   win), endgame capture, and the double-three ban.
 - **AI**: searches 10 plies deep, usually in well under 0.5 s. The panel shows
@@ -52,7 +54,7 @@ it does not relink. It finds raylib in this order:
 | Menu     | Opening rule                   | **Opening: Standard/Pro/...**   |
 | Menu     | Quit                           | **Quit** or `Esc`               |
 | Game     | Place a stone                  | Click an intersection           |
-| Game     | Suggest a move (hotseat only)  | `S` or **Hint**                 |
+| Game     | Show/hide a hint               | `S` or **Hint**                 |
 | Game     | Take back a move               | `U` or **Undo**                 |
 | Game     | Swap: choose your color        | `W` / `B` or the buttons        |
 | Anywhere | Change the theme               | `T`                             |

@@ -54,6 +54,7 @@ class Game
         int                 getHover() const        { return _hover; }
         int                 getSuggestion() const   { return _suggestion; }
         bool                isThinking() const      { return _thinking; }
+        bool                isFindingHint() const   { return _thinking && _resultIsSuggestion; }
         bool                showDebug() const       { return _debug; }
         bool                wantsQuit() const       { return _quit; }
         const SearchInfo&   getLastSearch() const   { return _lastSearch; }

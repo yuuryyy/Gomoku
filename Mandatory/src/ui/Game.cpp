@@ -151,10 +151,15 @@ void Game::handlePlaying()
             chooseColor(true);
         return;
     }
-    // Hotseat only: ask the AI for a suggestion (it is shown, not played).
-    if (_mode == Mode::Hotseat && humanCanPlay()
-        && (IsKeyPressed(KEY_S) || clicked(layout::panelButton(0))))
+    // Hint (both modes): ask the AI where the player should play. The move
+    // is only shown, not played. Pressing again hides it.
+    if (humanCanPlay() && (IsKeyPressed(KEY_S) || clicked(layout::panelButton(0))))
     {
+        if (_suggestion >= 0)
+        {
+            _suggestion = -1;
+            return;
+        }
         const int fixed = openingAIMove();
         if (fixed >= 0)
             _suggestion = fixed;

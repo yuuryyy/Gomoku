@@ -161,11 +161,12 @@ namespace
         bool inPv[CELLS] = {};
         for (size_t k = 0; k < s.pv.size() && k < PV_SHOWN; k++)
             inPv[s.pv[k].idx] = true;
+        const int hint = g.getSuggestion();   // the hint is drawn there instead
 
         // rank = 1 + number of root moves with a better score
         for (const auto& [move, score] : s.rootScores)
         {
-            if (inPv[move.idx] || b.getAt(move.idx) != Player::None)
+            if (inPv[move.idx] || move.idx == hint || b.getAt(move.idx) != Player::None)
                 continue;
             int rank = 1;
             for (const auto& other : s.rootScores)
@@ -174,7 +175,7 @@ namespace
             drawTag(pos(move.idx), std::to_string(rank).c_str(), ColorLerp(T().good, T().accent, t), true);
         }
         for (size_t k = 0; k < s.pv.size() && k < PV_SHOWN; k++)
-            if (b.getAt(s.pv[k].idx) == Player::None)
+            if (b.getAt(s.pv[k].idx) == Player::None && s.pv[k].idx != hint)
                 drawTag(pos(s.pv[k].idx), std::to_string(k + 1).c_str(), T().pv, false);
     }
 
@@ -213,8 +214,15 @@ namespace
         if (g.getLastMove() >= 0 && b.getAt(g.getLastMove()) != Player::None)
             DrawCircleV(pos(g.getLastMove()), 4.5f, T().accent);
 
+        // Hint: a faded stone of the player's color where they should play,
+        // circled by a pulsing ring so it is easy to spot.
         if (g.getSuggestion() >= 0)
-            DrawRing(pos(g.getSuggestion()), STONE_R - 3, STONE_R + 1, 0, 360, 32, T().hint);
+        {
+            const Vector2 c = pos(g.getSuggestion());
+            const float pulse = 3.0f * std::sin(float(GetTime()) * 5.0f);
+            drawStone(c, b.getToMove(), 0.7f);
+            DrawRing(c, STONE_R + 1 + pulse, STONE_R + 4 + pulse, 0, 360, 40, T().hint);
+        }
 
         // Preview of the stone under the mouse, or a red cross on a forbidden cell.
         const int h = g.getHover();
@@ -316,7 +324,7 @@ namespace
             y += 30;
         }
         if (g.getSuggestion() >= 0)
-            DrawText(TextFormat("Suggested move: %s", cellName(g.getSuggestion()).c_str()), PANEL_X, int(y), 20, T().hint);
+            DrawText(TextFormat("Hint: play %s", cellName(g.getSuggestion()).c_str()), PANEL_X, int(y), 22, T().hint);
 
         if (g.humanChoosesColor())
         {
@@ -374,6 +382,8 @@ namespace
 
         if (g.getScreen() == Screen::GameOver)
             DrawText("Game over", x, y, 26, T().accent);
+        else if (g.isFindingHint())
+            DrawText("Finding a hint...", x, y, 26, T().hint);
         else if (g.isThinking() && g.getMode() == Mode::VsAI)
             DrawText("AI is thinking...", x, y, 26, T().ink);
         else
@@ -422,8 +432,8 @@ namespace
         else
             drawAlerts(g, 470);
 
-        if (g.getMode() == Mode::Hotseat && !over)
-            button(panelButton(0), "Hint (S)", g.humanCanPlay());
+        if (!over)
+            button(panelButton(0), g.getSuggestion() >= 0 ? "Hide hint" : "Hint (S)", g.humanCanPlay());
         button(panelButton(1), "Undo (U)", g.getMoveCount() > 0);
         button(panelButton(2), over ? "Again (R)" : "Restart (R)");
         button(panelButton(3), "Menu (Esc)");
@@ -454,7 +464,7 @@ namespace
         button(menuButton(7), "Quit (Esc)");
 
         textCentered(openingRule(g.getOpening()), cx, 728, 18, T().hint);
-        textCentered("In game:  U undo  -  R restart  -  S hint (hotseat)  -  D AI reasoning  -  Esc menu",
+        textCentered("In game:  U undo  -  R restart  -  S hint  -  D AI reasoning  -  Esc menu",
                      cx, 758, 18, T().quiet);
     }
 }

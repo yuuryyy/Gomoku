@@ -76,7 +76,10 @@ getters, so drawing never changes anything.
      buttons change the settings: your color, the AI level, the opening rule,
      the theme and the sound.
    - **`handlePlaying()`**: `Esc` goes to the menu, `R` restarts, `U` undoes,
-     and `S` asks for a suggestion (hotseat only). A click on a cell that
+     and `S` (or the **Hint** button) asks the AI where the player should
+     play, in both modes. `startAI(true)` runs the normal search, and the
+     result is only shown, never played. Pressing again hides the hint.
+     A click on a cell that
      `canPlayAt()` accepts calls `playMove()` (section 4). A click on a
      forbidden cell plays the "forbidden" sound.
    - **`handleGameOver()`**: `R` plays again, `U` undoes the winning move,
@@ -261,15 +264,16 @@ On the next frame after `_ready` turns true:
 2. save the `SearchInfo` for the debug view;
 3. check the move against the real board. If it is somehow illegal, play the
    first legal cell instead;
-4. in hotseat mode the move is only shown as a suggestion (blue ring).
-   Otherwise `playMove()` plays it, which goes back to section 4.2.
+4. if the search was a hint (`startAI(true)`), the move is stored in
+   `_suggestion` and drawn as a faded stone with a pulsing ring. Otherwise
+   `playMove()` plays it, which goes back to section 4.2.
 
 ## 9. Drawing: `Renderer::draw()` (`src/ui/Renderer.cpp`)
 
 - **Menu screen:** `drawMenu`.
 - **Game screens:** `drawBoard` and `drawPanel`.
   - `drawBoard` draws the grid, the stones, the debug overlay, a red dot on
-    the last move, the suggestion ring, and a faded stone under the mouse (or
+    the last move, the hint (faded stone + pulsing ring), and a faded stone under the mouse (or
     a red cross if the move is forbidden).
   - The debug overlay shows the root moves as numbered squares (1 = the AI's
     favorite) and the expected line as purple discs.
