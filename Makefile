@@ -24,8 +24,9 @@ DEPS        = $(OBJS:.o=.d)
 
 # ---------------------------------------------------------------------------
 # raylib (graphics library)
-#   1. lib/raylib/lib exists  -> use the local copy (headers + library)
-#   2. otherwise on macOS     -> use Homebrew's raylib (brew install raylib)
+#   1. on macOS               -> Homebrew's raylib (brew install raylib),
+#                                because lib/raylib/lib holds Linux binaries
+#   2. lib/raylib/lib exists  -> use the local copy (headers + library)
 #   3. otherwise              -> `make` downloads and builds raylib 5.5 into
 #                                lib/raylib (needs git and an internet access)
 # ---------------------------------------------------------------------------
@@ -34,10 +35,13 @@ RAYLIB_LOCAL = lib/raylib
 RAYLIB_REPO  = https://github.com/raysan5/raylib.git
 RAYLIB_TAG   = 5.5
 
-ifneq ($(wildcard $(RAYLIB_LOCAL)/lib),)
-    RAYLIB = $(RAYLIB_LOCAL)
-else ifeq ($(UNAME),Darwin)
+ifeq ($(UNAME),Darwin)
     RAYLIB = $(shell brew --prefix raylib 2>/dev/null)
+endif
+ifeq ($(RAYLIB),)
+    ifneq ($(wildcard $(RAYLIB_LOCAL)/lib),)
+        RAYLIB = $(RAYLIB_LOCAL)
+    endif
 endif
 ifeq ($(RAYLIB),)
     RAYLIB     = $(RAYLIB_LOCAL)

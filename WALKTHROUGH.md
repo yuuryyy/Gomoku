@@ -28,7 +28,9 @@ The bonus features are described in section 11.
 1. `SetTraceLogLevel`, `SetConfigFlags`, `InitWindow(1100, 800, "Gomoku")`
    open the window. If the window cannot be opened, the program prints an
    error and returns 1 instead of crashing.
-2. `SetTargetFPS(60)` caps the loop at 60 frames per second.
+2. The window is resizable and high-DPI aware. `sizeToMonitor()` grows it to
+   90 % of the screen, centered.
+   `SetTargetFPS(60)` caps the loop at 60 frames per second.
    `SetExitKey(KEY_NULL)` stops raylib from quitting on `Esc`, because we use
    `Esc` to go back to the menu.
    `Audio::init()` opens the sound card and builds the sound effects (bonus,
@@ -58,7 +60,16 @@ while (!WindowShouldClose() && !game.wantsQuit())
 }
 ```
 
-Each frame does two things in order: `update()` changes the state, then
+Before that, `F` / `F11` toggles full screen, and `fitToWindow()` computes a
+`Camera2D` that zooms the 1100 x 800 design into the real window (centered,
+proportions kept). It also gives raylib the inverse transformation for the
+mouse, so `GetMousePosition()` always returns design coordinates and the rest
+of the code never knows the real window size. `usePixelCoordinates()` sets
+the drawing area to the real framebuffer pixels each frame, because on Retina
+Macs raylib's own screen size can switch between points and pixels after a
+resize.
+
+Each frame then does two things in order: `update()` changes the state, then
 `draw()` displays it. The Renderer only reads the game through `const`
 getters, so drawing never changes anything.
 

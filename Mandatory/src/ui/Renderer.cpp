@@ -438,8 +438,9 @@ namespace
         button(panelButton(2), over ? "Again (R)" : "Restart (R)");
         button(panelButton(3), "Menu (Esc)");
 
-        DrawText(TextFormat("T theme: %s   -   M sound: %s", T().name, Audio::isEnabled() ? "on" : "off"),
-                 x, WIN_H - 34, 16, T().quiet);
+        DrawText(TextFormat("T theme: %s  -  M sound: %s", T().name, Audio::isEnabled() ? "on" : "off"),
+                 x, WIN_H - 42, 16, T().quiet);
+        DrawText("F full screen", x, WIN_H - 22, 16, T().quiet);
     }
 
     void drawMenu(const Game& g)
@@ -464,7 +465,7 @@ namespace
         button(menuButton(7), "Quit (Esc)");
 
         textCentered(openingRule(g.getOpening()), cx, 728, 18, T().hint);
-        textCentered("In game:  U undo  -  R restart  -  S hint  -  D AI reasoning  -  Esc menu",
+        textCentered("U undo  -  R restart  -  S hint  -  D AI reasoning  -  F full screen  -  Esc menu",
                      cx, 758, 18, T().quiet);
     }
 }

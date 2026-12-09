@@ -38,10 +38,13 @@ make
 The Makefile has the `all`, `$(NAME)`, `clean`, `fclean` and `re` rules, and
 it does not relink. It finds raylib in this order:
 
-1. `lib/raylib/lib/` (a local copy of the headers and library),
-2. on macOS, Homebrew (`brew install raylib`),
+1. on macOS, Homebrew (`brew install raylib`),
+2. `lib/raylib/lib/` (the Linux x86-64 copy stored in the repository),
 3. otherwise, it downloads and builds raylib 5.5 into `lib/raylib` with `git`
    the first time you run `make`.
+
+The window opens at 90 % of the screen and can be resized freely: the game
+is scaled to fit, keeping its proportions.
 
 ## Controls
 
@@ -59,6 +62,7 @@ it does not relink. It finds raylib in this order:
 | Game     | Swap: choose your color        | `W` / `B` or the buttons        |
 | Anywhere | Change the theme               | `T`                             |
 | Anywhere | Sound on/off                   | `M`                             |
+| Anywhere | Full screen on/off             | `F` or `F11`                    |
 | Game     | Show/hide the AI reasoning     | `D`                             |
 | Game     | Restart                        | `R` or **Restart**              |
 | Game     | Back to the menu               | `Esc` or **Menu**               |
