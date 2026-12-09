@@ -19,6 +19,7 @@ namespace layout
 
     Rectangle menuButton(int i);    // i-th button of the main menu
     Rectangle panelButton(int i);   // i-th button of the side panel
+    Rectangle choiceButton(int i);  // Swap opening: 0 = White, 1 = Black
 }
 
 namespace Renderer

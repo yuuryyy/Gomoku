@@ -12,6 +12,17 @@ and a raylib graphical interface.
 - **Debug view** (key `D`): the AI's search depth, node count and score, its
   ranked candidate moves, and the line of play it expects.
 
+### Bonus
+
+1. **Sound effects** (`M` to mute): placing a stone, captures, win/loss,
+   forbidden moves, buttons. They are synthesized in code, so there are no
+   asset files.
+2. **Theme switch** (`T`): Blossom (pink), Classic (wood) or Midnight (dark).
+3. **Opening rules**: Standard, Pro, Long Pro or Swap, chosen in the menu.
+4. **Undo** (`U`): against the AI, it takes back your move and the AI's answer.
+5. **AI difficulty**: Easy (depth 2), Medium (depth 5) or Hard (depth 10, the
+   default).
+
 To understand how the code runs, read **[WALKTHROUGH.md](WALKTHROUGH.md)**. It
 follows the program from `main()` to the last line.
 
@@ -37,14 +48,21 @@ it does not relink. It finds raylib in this order:
 | Menu     | Play against the AI            | **Player vs AI**                |
 | Menu     | Switch your color              | **You play: Black/White**       |
 | Menu     | Two players                    | **Two players (hotseat)**       |
+| Menu     | AI level                       | **AI: Easy/Medium/Hard**        |
+| Menu     | Opening rule                   | **Opening: Standard/Pro/...**   |
 | Menu     | Quit                           | **Quit** or `Esc`               |
 | Game     | Place a stone                  | Click an intersection           |
-| Game     | Suggest a move (hotseat only)  | `S` or **Suggest move**         |
+| Game     | Suggest a move (hotseat only)  | `S` or **Hint**                 |
+| Game     | Take back a move               | `U` or **Undo**                 |
+| Game     | Swap: choose your color        | `W` / `B` or the buttons        |
+| Anywhere | Change the theme               | `T`                             |
+| Anywhere | Sound on/off                   | `M`                             |
 | Game     | Show/hide the AI reasoning     | `D`                             |
 | Game     | Restart                        | `R` or **Restart**              |
 | Game     | Back to the menu               | `Esc` or **Menu**               |
 
-A red cross under the mouse marks a forbidden move (double-three).
+A red cross under the mouse marks a forbidden move (a double-three, or a cell
+that the opening rule does not allow).
 
 ## Project layout
 
@@ -57,8 +75,10 @@ Mandatory/
     ├── ai/Evaluator.*     the heuristic (scores a position)
     ├── ai/MoveGen.*       candidate moves + move ordering
     ├── ai/Search.*        negamax, alpha-beta, iterative deepening, transposition table
-    └── ui/Game.*          match state, input, background AI thread
+    └── ui/Game.*          match state, input, background AI thread, opening rules, undo
         ui/Renderer.*      drawing (board, panel, menu, debug overlay)
+        ui/Theme.*         color palettes (bonus)
+        ui/Audio.*         synthesized sound effects (bonus)
 ```
 
 The modules depend on each other in one direction only:

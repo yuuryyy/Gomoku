@@ -13,8 +13,10 @@ SRCS        = $(SRC_DIR)/main.cpp \
               $(SRC_DIR)/ai/Evaluator.cpp \
               $(SRC_DIR)/ai/MoveGen.cpp \
               $(SRC_DIR)/ai/Search.cpp \
+              $(SRC_DIR)/ui/Audio.cpp \
               $(SRC_DIR)/ui/Game.cpp \
-              $(SRC_DIR)/ui/Renderer.cpp
+              $(SRC_DIR)/ui/Renderer.cpp \
+              $(SRC_DIR)/ui/Theme.cpp
 
 OBJ_DIR     = Mandatory/obj
 OBJS        = $(SRCS:$(SRC_DIR)/%.cpp=$(OBJ_DIR)/%.o)

@@ -6,6 +6,7 @@ the file and function, so you can open the code next to it.
 ```text
 main()                                   src/main.cpp
  ├─ InitWindow ...                        open the raylib window
+ ├─ Audio::init()                         src/ui/Audio.*   (bonus: sounds)
  ├─ Game game                             src/ui/Game.*
  └─ loop, 60 times per second:
      ├─ game.update()                     input + rules + AI
@@ -15,8 +16,10 @@ main()                                   src/main.cpp
      │   └─ startAI()  →  thread  →  findBestMove()          src/ai/Search.*
      │                                  └─ negamax()  →  generateMoves()   src/ai/MoveGen.*
      │                                               →  Evaluator::evaluate() src/ai/Evaluator.*
-     └─ Renderer::draw(game)              src/ui/Renderer.*
+     └─ Renderer::draw(game)              src/ui/Renderer.*   colors from src/ui/Theme.*
 ```
+
+The bonus features are described in section 11.
 
 ---
 
@@ -28,6 +31,8 @@ main()                                   src/main.cpp
 2. `SetTargetFPS(60)` caps the loop at 60 frames per second.
    `SetExitKey(KEY_NULL)` stops raylib from quitting on `Esc`, because we use
    `Esc` to go back to the menu.
+   `Audio::init()` opens the sound card and builds the sound effects (bonus,
+   section 11). Without a sound card the game just stays silent.
 3. `Game game;` builds the match controller. Its members start with their
    default values (`Screen::Menu`, `Mode::VsAI`, human = Black). Its `Board`
    member is built too:
@@ -63,16 +68,23 @@ getters, so drawing never changes anything.
 2. `_hover = Renderer::cellAt(mouse)` finds which intersection the mouse is on.
    It rounds the mouse position to the grid and accepts it only if the mouse
    is within one stone radius.
-3. `D` turns the debug view on or off.
+3. `D` turns the debug view on or off, `T` changes the theme, `M` turns the
+   sound on or off.
 4. Depending on the screen:
-   - **`handleMenu()`**: the four buttons. "Player vs AI" and "Two players"
-     call `startGame(mode)`, which resets the board and every counter.
-   - **`handlePlaying()`**: `Esc` goes to the menu, `R` restarts, and `S` asks
-     for a suggestion (hotseat only). A click on a legal cell calls
-     `playMove()` (section 4).
-   - **`handleGameOver()`**: `R` plays again, `Esc` goes to the menu.
-5. In vs-AI mode, when it is the AI's turn and it is not already thinking,
-   `startAI(false)` is called (section 5).
+   - **`handleMenu()`**: "Player vs AI" and "Two players" call
+     `startGame(mode)`, which resets the board and every counter. The other
+     buttons change the settings: your color, the AI level, the opening rule,
+     the theme and the sound.
+   - **`handlePlaying()`**: `Esc` goes to the menu, `R` restarts, `U` undoes,
+     and `S` asks for a suggestion (hotseat only). A click on a cell that
+     `canPlayAt()` accepts calls `playMove()` (section 4). A click on a
+     forbidden cell plays the "forbidden" sound.
+   - **`handleGameOver()`**: `R` plays again, `U` undoes the winning move,
+     `Esc` goes to the menu.
+5. In vs-AI mode, when `aiToAct()` says it is the AI's turn and it is not
+   already thinking, the AI acts: it chooses a color (Swap opening), plays a
+   move imposed by the opening rule (`openingAIMove()`), or starts a search
+   with `startAI(false)` (section 5).
 
 ## 4. A human plays a stone
 
@@ -261,6 +273,8 @@ On the next frame after `_ready` turns true:
     a red cross if the move is forbidden).
   - The debug overlay shows the root moves as numbered squares (1 = the AI's
     favorite) and the expected line as purple discs.
+  - With Pro / Long Pro, `drawOpeningZone` shades the forbidden square around
+    the center.
   - `drawPanel` shows the turn, move count, captures, the AI timer, the
     average time, the debug summary (depth, nodes, score, line), alerts ("Black
     has five, White must capture!", "Forbidden: double-three") and the
@@ -273,7 +287,55 @@ On the next frame after `_ready` turns true:
 - The `Game` object goes out of scope, and `~Game()` calls `stopAI()`: it sets
   `_cancel`, so a running search stops within about 1000 nodes, then joins the
   thread. No thread outlives the game.
+- `Audio::shutdown()` frees the sounds and closes the sound card.
 - `CloseWindow()` frees raylib's resources, and `main` returns **0**.
+
+## 11. Bonus features
+
+The subject accepts up to 5 bonuses. Each one lives in the UI layer: the
+rules (`core/`) and the AI (`ai/`) did not change.
+
+1. **Sound effects** (`src/ui/Audio.*`, key `M`).
+   The sounds are not files: `synthesize()` builds them from musical notes at
+   start-up. Each note is a sine wave plus a quieter octave, with a 4 ms
+   fade-in and an exponential fade-out. The samples go into a raylib `Wave`,
+   and `LoadSoundFromWave` turns it into a `Sound`. `Game` calls
+   `Audio::play()` when a stone is placed, a pair is captured, the game is won
+   or lost, a forbidden cell is clicked, or a button is pressed.
+2. **Theme switch** (`src/ui/Theme.*`, key `T`).
+   A `Palette` holds every color the Renderer uses. There are three: Blossom
+   (pink), Classic (wooden goban) and Midnight (dark). The Renderer never
+   writes a color directly. It always asks `Theme::current()`, so changing the
+   theme recolors the next frame.
+3. **Opening rules** (the bonus the subject suggests). Choose one in the menu:
+   - *Standard*: no restriction.
+   - *Pro* and *Long Pro*: Black's first stone goes in the center. Black's
+     second stone must be at least 3 (Pro) or 4 (Long Pro) intersections
+     away from it.
+   - *Swap*: the opener places 3 stones (Black, White, Black), then the
+     other player chooses a color.
+
+   How it is enforced:
+   - `Game::canPlayAt()` = `Board::isLegal()` + the opening restriction. The
+     board shows the forbidden zone, and the panel explains the rule.
+   - The AI's search only looks near existing stones, so it could never find
+     a move "3 away" by itself. `openingAIMove()` handles those opening moves
+     instead. It plays the center, then the best cell on the allowed ring
+     according to the heuristic, or a fixed 3-stone shape when the AI opens a
+     Swap.
+   - When the AI is the second player of a Swap, `aiChooseColor()` takes Black
+     if the heuristic says White's position is bad.
+4. **Undo** (key `U`). `Game` keeps every `UndoInfo` returned by
+   `Board::play()` in `_history`, so undoing is `Board::undo(_history.back())`.
+   - Against the AI, it keeps undoing until it is your turn again (the AI's
+     answer and your move).
+   - It works after a game over too, and it cancels a running search first.
+   - The move count and the last move are read from `_history`, so they are
+     always consistent.
+5. **AI difficulty**:
+   - Easy, Medium and Hard search to depth 2, 5 and 10.
+   - Hard is the default and is the level the mandatory part requires
+     (depth 10, under 0.5 s).
 
 ---
 

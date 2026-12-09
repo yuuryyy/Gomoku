@@ -1,6 +1,7 @@
 #include <exception>
 #include <iostream>
 #include "raylib.h"
+#include "ui/Audio.hpp"
 #include "ui/Game.hpp"
 #include "ui/Renderer.hpp"
 
@@ -24,6 +25,7 @@ int main()
         }
         SetTargetFPS(60);
         SetExitKey(KEY_NULL);                 // Esc is handled by Game (back to menu)
+        Audio::init();                        // sound effects (silent if no audio device)
 
         {
             Game game;
@@ -35,11 +37,13 @@ int main()
                 EndDrawing();
             }
         }                                     // Game destroyed here: AI thread joined
+        Audio::shutdown();
         CloseWindow();
     }
     catch (const std::exception& e)
     {
         std::cerr << "Error: " << e.what() << '\n';
+        Audio::shutdown();
         if (IsWindowReady())
             CloseWindow();
         return 1;
@@ -47,6 +51,7 @@ int main()
     catch (...)
     {
         std::cerr << "Error: unknown failure\n";
+        Audio::shutdown();
         if (IsWindowReady())
             CloseWindow();
         return 1;
