@@ -4,20 +4,28 @@
 
 class Game;
 
-// Shared screen geometry: board coordinates, panel, and buttons use these values.
-namespace layout {
-    constexpr int WIN_W   = 1100;
-    constexpr int WIN_H   = 800;
-    constexpr int ORIGIN  = 64;
-    constexpr int SPACING = 37;
-    constexpr int PANEL_X = 790;
+// ============================================================================
+// Renderer: draws a Game with raylib. It never changes the game state.
+// ============================================================================
 
-    Rectangle menuButton(int i);
-    Rectangle panelButton(int i);
+// Screen geometry shared by the Renderer (to draw) and Game (to detect clicks).
+namespace layout
+{
+    constexpr int WIN_W   = 1100;   // window size
+    constexpr int WIN_H   = 800;
+    constexpr int ORIGIN  = 64;     // pixel position of intersection (0, 0)
+    constexpr int SPACING = 37;     // pixels between two intersections
+    constexpr int PANEL_X = 790;    // left edge of the side panel
+
+    Rectangle menuButton(int i);    // i-th button of the main menu
+    Rectangle panelButton(int i);   // i-th button of the side panel
 }
 
-namespace Renderer {
-    // Draw the current screen and map a mouse position to a nearby board cell.
+namespace Renderer
+{
+    // Draws the whole frame for the current screen.
     void draw(const Game& g);
-    int cellAt(Vector2 mouse);
+
+    // Board cell under a mouse position, or -1 if not over an intersection.
+    int  cellAt(Vector2 mouse);
 }

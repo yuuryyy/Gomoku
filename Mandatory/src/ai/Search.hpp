@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <utility>
 #include <vector>
@@ -7,18 +8,26 @@
 
 class Board;
 
-// Summary returned by the search engine to communicate diagnostics with UI & debug panel
+// ============================================================================
+// Search: the Min-Max AI (negamax form, with alpha-beta pruning).
+// ============================================================================
+
+// Everything the search reports back. The UI shows it in the debug panel so
+// we can see how the AI "thinks".
 struct SearchInfo
 {
-    Move                              best;         // The chosen best move
-    int                               score = 0;    // Evaluation score from AI perspective
-    int                               depth = 0;    // Maximum completed depth reached
-    uint64_t                          nodes = 0;    // Total board positions evaluated
-    double                            ms = 0.0;     // Time spent searching in milliseconds
-    std::vector<std::pair<Move, int>> rootScores;   // Candidate moves and their scores for heatmap
-    std::vector<Move>                 pv;           // Principal Variation (line of best play)
+    Move                              best;          // move chosen by the AI
+    int                               score = 0;     // its score, from the AI's point of view
+    int                               depth = 0;     // deepest fully completed search depth
+    uint64_t                          nodes = 0;     // number of positions visited
+    double                            ms    = 0.0;   // time spent, in milliseconds
+    std::vector<std::pair<Move, int>> rootScores;    // every root move tried and its score
+    std::vector<Move>                 pv;            // principal variation: expected best line
 };
 
-// Main entry point called by Game worker thread:
-// Searches iteratively until maxDepth is reached or timeLimitMs expires.
-SearchInfo findBestMove(Board& b, int timeLimitMs, int maxDepth);
+// Finds the best move for the side to move in `b`.
+// Searches depth 1, 2, 3 ... up to maxDepth (iterative deepening) and stops
+// early if timeLimitMs is reached or *cancel becomes true. The board is used
+// as a scratch pad (moves are played and undone) and is restored on return.
+SearchInfo findBestMove(Board& b, int timeLimitMs, int maxDepth,
+                        const std::atomic<bool>* cancel = nullptr);

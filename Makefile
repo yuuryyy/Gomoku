@@ -1,76 +1,90 @@
-ARGS := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
+NAME        = Gomoku
 
+CXX         = c++
+CXXFLAGS    = -std=c++17 -Wall -Wextra -Werror -O3
+DEPFLAGS    = -MMD -MP
 
-NAME      = Gomoku
+# ---------------------------------------------------------------------------
+# Sources
+# ---------------------------------------------------------------------------
+SRC_DIR     = Mandatory/src
+SRCS        = $(SRC_DIR)/main.cpp \
+              $(SRC_DIR)/core/Board.cpp \
+              $(SRC_DIR)/ai/Evaluator.cpp \
+              $(SRC_DIR)/ai/MoveGen.cpp \
+              $(SRC_DIR)/ai/Search.cpp \
+              $(SRC_DIR)/ui/Game.cpp \
+              $(SRC_DIR)/ui/Renderer.cpp
 
-CXX       = c++
-CXXFLAGS  = -std=c++17 -Wall -Wextra -Werror -O3 
-DEPFLAGS  = -MMD -MP
+OBJ_DIR     = Mandatory/obj
+OBJS        = $(SRCS:$(SRC_DIR)/%.cpp=$(OBJ_DIR)/%.o)
+DEPS        = $(OBJS:.o=.d)
 
-RAYLIB    ?= $(if $(wildcard lib/raylib/include/raylib.h),lib/raylib,$(shell brew --prefix raylib 2>/dev/null))
+# ---------------------------------------------------------------------------
+# raylib (graphics library)
+#   1. lib/raylib/lib exists  -> use the local copy (headers + library)
+#   2. otherwise on macOS     -> use Homebrew's raylib (brew install raylib)
+#   3. otherwise              -> `make` downloads and builds raylib 5.5 into
+#                                lib/raylib (needs git and an internet access)
+# ---------------------------------------------------------------------------
+UNAME       := $(shell uname -s)
+RAYLIB_LOCAL = lib/raylib
+RAYLIB_REPO  = https://github.com/raysan5/raylib.git
+RAYLIB_TAG   = 5.5
 
-INCLUDES  = -IMandatory/include -IMandatory/src -IMandatory/src/stub -isystem $(RAYLIB)/include
-LDFLAGS = -L$(RAYLIB)/lib -Wl,-rpath,'$$ORIGIN/lib/raylib/lib' -lraylib -lGL -lm -lpthread -ldl -lrt -lX11
-SRCS      = Mandatory/src/main.cpp \
-            Mandatory/include/Types.cpp \
-            Mandatory/src/ui/Game.cpp \
-            Mandatory/src/ui/Renderer.cpp
-
-ifeq ($(wildcard Mandatory/src/core/Board.cpp),)
-SRCS     += Mandatory/src/stub/core/Board.cpp
-else
-SRCS     += Mandatory/src/core/Board.cpp
+ifneq ($(wildcard $(RAYLIB_LOCAL)/lib),)
+    RAYLIB = $(RAYLIB_LOCAL)
+else ifeq ($(UNAME),Darwin)
+    RAYLIB = $(shell brew --prefix raylib 2>/dev/null)
+endif
+ifeq ($(RAYLIB),)
+    RAYLIB     = $(RAYLIB_LOCAL)
+    RAYLIB_DEP = $(RAYLIB_LOCAL)/lib/libraylib.a
 endif
 
-ifeq ($(wildcard Mandatory/src/ai/Search.cpp),)
-SRCS     += Mandatory/src/stub/ai/Search.cpp
+INCLUDES    = -IMandatory/include -I$(SRC_DIR) -isystem $(RAYLIB)/include
+
+ifeq ($(UNAME),Darwin)
+    LDLIBS  = -L$(RAYLIB)/lib -lraylib -framework OpenGL -framework Cocoa \
+              -framework IOKit -framework CoreVideo -pthread
+    RPATH   = -Wl,-rpath,$(RAYLIB)/lib
 else
-SRCS     += Mandatory/src/ai/Search.cpp
+    LDLIBS  = -L$(RAYLIB)/lib -lraylib -lGL -lm -lpthread -ldl -lrt -lX11
+    RPATH   = -Wl,-rpath,'$$ORIGIN/$(RAYLIB_LOCAL)/lib'
 endif
 
-OBJ_DIR   = Mandatory/obj
-OBJS      = $(SRCS:%.cpp=$(OBJ_DIR)/%.o)
-DEPS      = $(OBJS:.o=.d)
-
+# ---------------------------------------------------------------------------
+# Rules
+# ---------------------------------------------------------------------------
 all: $(NAME)
 
 $(NAME): $(OBJS)
-	@echo "Linking..."
-	@$(CXX) $(CXXFLAGS) $(OBJS) $(LDFLAGS) -o $(NAME)
+	$(CXX) $(CXXFLAGS) $(OBJS) $(LDLIBS) $(RPATH) -o $(NAME)
 
-$(OBJ_DIR)/%.o: %.cpp
-	@echo "Compiling $<..."
+# raylib must exist before compiling (order-only: never causes a rebuild).
+$(OBJ_DIR)/%.o: $(SRC_DIR)/%.cpp | $(RAYLIB_DEP)
 	@mkdir -p $(dir $@)
-	@$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -c $< -o $@
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -c $< -o $@
+
+$(RAYLIB_LOCAL)/lib/libraylib.a:
+	@echo "raylib not found: building raylib $(RAYLIB_TAG) in $(RAYLIB_LOCAL)"
+	rm -rf $(RAYLIB_LOCAL)/src-build
+	git clone --depth 1 --branch $(RAYLIB_TAG) $(RAYLIB_REPO) $(RAYLIB_LOCAL)/src-build
+	$(MAKE) -C $(RAYLIB_LOCAL)/src-build/src PLATFORM=PLATFORM_DESKTOP RAYLIB_LIBTYPE=STATIC
+	mkdir -p $(RAYLIB_LOCAL)/lib $(RAYLIB_LOCAL)/include
+	cp $(RAYLIB_LOCAL)/src-build/src/libraylib.a $(RAYLIB_LOCAL)/lib/
+	cp $(RAYLIB_LOCAL)/src-build/src/raylib.h $(RAYLIB_LOCAL)/src-build/src/raymath.h \
+	   $(RAYLIB_LOCAL)/src-build/src/rlgl.h $(RAYLIB_LOCAL)/include/
+	rm -rf $(RAYLIB_LOCAL)/src-build
 
 clean:
-	@echo "deleting object files..."
-	@rm -rf $(OBJ_DIR)
-	@echo "Done."
+	rm -rf $(OBJ_DIR)
 
 fclean: clean
-	@echo "fully cleaning..."
-	@rm -f $(NAME)
-	@echo "Done."
+	rm -f $(NAME)
 
 re: fclean all
 
 -include $(DEPS)
-
-
-
-commit:
-	@if [ -z "$(ARGS)" ]; then echo "Error: Missing commit message. Usage: make commit 'your message'"; exit 1; fi
-	git add .
-	git status
-	@printf "Do you want to commit? [y/N] " && read ans && [ $${ans:-N} = y ]
-	git commit -m "$(ARGS)"
-
-push: commit
-	@printf "Do you want to push? [y/N] " && read ans && [ $${ans:-N} = y ]
-	git push
-
-
-
 
 .PHONY: all clean fclean re

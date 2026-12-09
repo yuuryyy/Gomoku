@@ -1,422 +1,252 @@
 #include "ui/Game.hpp"
 #include "ui/Renderer.hpp"
 #include "raylib.h"
-#include <stdexcept>
-#include <utility>
 
+namespace
+{
+    // Search limits. The subject asks for depth >= 10 and < 0.5 s per move on
+    // average; the time limit is a safety net, depth 10 is normally reached
+    // well before it.
+    constexpr int AI_TIME_LIMIT_MS = 450;
+    constexpr int AI_MAX_DEPTH     = 10;
 
-namespace {
-
-    // Search limits passed to the AI implementation; the current stub ignores them.
-    constexpr int AI_TIME_MS = 450;
-    constexpr int AI_MAX_DEPTH = 10;
-
-    // Shared click test for rectangular menu and panel controls.
-    bool clicked(Rectangle r) {
-        return IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(GetMousePosition(), r);
+    bool clicked(Rectangle r)
+    {
+        return IsMouseButtonPressed(MOUSE_BUTTON_LEFT)
+            && CheckCollisionPointRec(GetMousePosition(), r);
     }
 
-    // Find a legal fallback in case the AI returns an invalid move.
-    int anyLegal(const Board& b) {
-        for (int i = 0; i < CELLS; i++) {
+    // True if the side to move has at least one legal move left.
+    bool hasLegalMove(const Board& b)
+    {
+        for (int i = 0; i < CELLS; i++)
+            if (b.isLegal(Move{int16_t(i)}))
+                return true;
+        return false;
+    }
+
+    // First legal cell: only used if the AI ever returned an unusable move.
+    int firstLegalMove(const Board& b)
+    {
+        for (int i = 0; i < CELLS; i++)
             if (b.isLegal(Move{int16_t(i)}))
                 return i;
-        }
         return -1;
     }
-
 }
 
-Game::Game(): board_({}),screen_(Screen::Menu), mode_(Mode::VsAI), human_(Player::Black), winner_(Player::None), byCapture_(false), draw_(false), quit_(false), last_(-1), hover_(-1), moves_(0), suggestion_(-1), aiMs_(-1.0), worker_({}), thinking_(false), ready_(false), resultIsSuggestion_(false), result_(SearchInfo{}), started_(std::chrono::steady_clock::time_point{})
+Game::Game() = default;
+
+Game::~Game()
 {
+    stopAI();
 }
 
-void Game::startGame(Mode m)
+// ============================================================================
+// Frame update
+// ============================================================================
+void Game::update()
 {
-    // Join any old search before replacing the board it was based on.
-    waitForAI();
-    setboard(Board{});
-    setmode(m);
-    setScreen(Screen::Playing);
-    setwinner(Player::None);
-    setbyCapture(false);
-    setisDraw(false);
-    setlastMove(-1);
-    setsuggestion(-1);
-    setmoves(0);
-    setaiMs(-1.0);
+    pollAI();                                        // 1. collect a finished search
+    _hover = Renderer::cellAt(GetMousePosition());   // 2. cell under the mouse
+
+    if (IsKeyPressed(KEY_D))
+        _debug = !_debug;
+
+    switch (_screen)                                 // 3. input for this screen
+    {
+        case Screen::Menu:     handleMenu();     break;
+        case Screen::Playing:  handlePlaying();  break;
+        case Screen::GameOver: handleGameOver(); break;
+    }
+
+    // 4. Against the AI: start thinking as soon as it is the AI's turn.
+    if (_screen == Screen::Playing && _mode == Mode::VsAI
+        && !_thinking && _board.getToMove() != _human)
+        startAI(false);
 }
 
 void Game::handleMenu()
 {
-    // Button indexes correspond to the menuButton positions drawn by Renderer.
-    if (clicked(layout::menuButton(0))) {
+    // Button indexes match the order in which Renderer draws the menu.
+    if (clicked(layout::menuButton(0)))
         startGame(Mode::VsAI);
-    } else if (clicked(layout::menuButton(1))) {
-        sethuman(opponent(gethuman()));
-    } else if (clicked(layout::menuButton(2))) {
+    else if (clicked(layout::menuButton(1)))
+        _human = opponent(_human);
+    else if (clicked(layout::menuButton(2)))
         startGame(Mode::Hotseat);
-    } else if (clicked(layout::menuButton(3)) || IsKeyPressed(KEY_ESCAPE)) {
-        setwantsQuit(true);
-    }
+    else if (clicked(layout::menuButton(3)) || IsKeyPressed(KEY_ESCAPE))
+        _quit = true;
 }
 
 void Game::handlePlaying()
 {
-    // Navigation and restart take precedence over moves and suggestions.
-    if (IsKeyPressed(KEY_ESCAPE) || clicked(layout::panelButton(2))) {
-        waitForAI();
-        setScreen(Screen::Menu);
+    if (IsKeyPressed(KEY_ESCAPE) || clicked(layout::panelButton(2)))
+    {
+        stopAI();
+        _screen = Screen::Menu;
         return;
     }
-    if (IsKeyPressed(KEY_R) || clicked(layout::panelButton(1))) {
-        startGame(getmode());
+    if (IsKeyPressed(KEY_R) || clicked(layout::panelButton(1)))
+    {
+        startGame(_mode);
         return;
     }
-    if (getmode() == Mode::Hotseat && humanCanPlay()
-        && (IsKeyPressed(KEY_S) || clicked(layout::panelButton(0)))) {
+    // Hotseat only: ask the AI for a suggestion (it is shown, not played).
+    if (_mode == Mode::Hotseat && humanCanPlay()
+        && (IsKeyPressed(KEY_S) || clicked(layout::panelButton(0))))
+    {
         startAI(true);
         return;
     }
-    if (humanCanPlay() && gethover() >= 0 && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)
-        && getboard().isLegal(Move{int16_t(gethover())})) {
-        playMove(gethover());
-    }
+    if (humanCanPlay() && _hover >= 0 && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)
+        && _board.isLegal(Move{int16_t(_hover)}))
+        playMove(_hover);
 }
 
 void Game::handleGameOver()
 {
-    // A finished match can be replayed in the same mode or exited to the menu.
-    if (IsKeyPressed(KEY_R) || clicked(layout::panelButton(1))) {
-        startGame(getmode());
-    } else if (IsKeyPressed(KEY_ESCAPE) || clicked(layout::panelButton(2))) {
-        setScreen(Screen::Menu);
-    }
+    if (IsKeyPressed(KEY_R) || clicked(layout::panelButton(1)))
+        startGame(_mode);
+    else if (IsKeyPressed(KEY_ESCAPE) || clicked(layout::panelButton(2)))
+        _screen = Screen::Menu;
 }
 
-void Game::waitForAI()
+// ============================================================================
+// Match state
+// ============================================================================
+void Game::startGame(Mode mode)
 {
-    // Joining guarantees the worker no longer references this Game before teardown/reset.
-    if (getworker().joinable()) {
-        getworker().join();
-    }
-    setthinking(false);
-    setready(false);
+    stopAI();   // never let an old search finish on the new board
+    _board      = Board();
+    _mode       = mode;
+    _screen     = Screen::Playing;
+    _winner     = Player::None;
+    _byCapture  = false;
+    _draw       = false;
+    _lastMove   = -1;
+    _suggestion = -1;
+    _moveCount  = 0;
+    _lastSearch = SearchInfo();
+    _searchCount = 0;
+    _totalAiMs   = 0.0;
 }
 
-double Game::getthinkingMs() const
+// Plays a (legal) move and checks whether the game is over.
+void Game::playMove(int idx)
 {
-    if (!getthinking())
-        return 0.0;
-    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - getstarted()).count();
+    _board.play(Move{int16_t(idx)});
+    _lastMove = idx;
+    _suggestion = -1;
+    _moveCount++;
+
+    _winner = _board.winner();
+    if (_winner != Player::None)
+    {
+        _byCapture = _board.getCaptures(_winner) >= WIN_CAPTURES;
+        _screen = Screen::GameOver;
+    }
+    else if (!hasLegalMove(_board))
+    {
+        _draw = true;
+        _screen = Screen::GameOver;
+    }
 }
 
 bool Game::humanCanPlay() const
 {
-    // Prevent input while searching or when the AI owns the current turn.
-    if (getScreen() != Screen::Playing || getthinking())
+    if (_screen != Screen::Playing || _thinking)
         return false;
-    return getmode() == Mode::Hotseat || getboard().getToMove() == gethuman();
+    return _mode == Mode::Hotseat || _board.getToMove() == _human;
 }
 
-
+// ============================================================================
+// Background AI
+// ============================================================================
 void Game::startAI(bool asSuggestion)
 {
-    if (getthinking())
+    if (_thinking)
         return;
-    setresultIsSuggestion(asSuggestion);
-    setready(false);
-    setthinking(true);
-    setstarted(std::chrono::steady_clock::now());
+    _thinking = true;
+    _resultIsSuggestion = asSuggestion;
+    _ready = false;
+    _cancel = false;
+    _started = std::chrono::steady_clock::now();
 
-    // Search a snapshot: only the main thread is allowed to mutate board_.
-    Board copy = getboard();
-    auto job = [this, copy]() mutable {
+    // The worker gets its own copy of the board: the UI thread can keep
+    // reading _board while the AI plays and undoes moves on the copy.
+    auto job = [this, copy = _board]() mutable
+    {
         SearchInfo info;
-        try {
-            const auto t0 = std::chrono::steady_clock::now();
-            info = findBestMove(copy, AI_TIME_MS, AI_MAX_DEPTH);
-            info.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-        } catch (...) {
-            // pollAI will try a legal fallback if the search cannot provide a move.
-            info.best.idx = -1;
+        try
+        {
+            info = findBestMove(copy, AI_TIME_LIMIT_MS, AI_MAX_DEPTH, &_cancel);
         }
-        setresult(info);
-        setready(true);
+        catch (...)
+        {
+            info.best.idx = -1;   // pollAI() falls back to any legal move
+        }
+        _result = info;
+        _ready = true;            // publish: _result is complete
     };
 
-    try {
-        setworker(std::thread(job));
-    } catch (...) {
-        // If thread creation fails, run the same job synchronously.
-        job();
+    try
+    {
+        _worker = std::thread(job);
+    }
+    catch (...)
+    {
+        job();                    // no thread available: search on this thread
     }
 }
 
-void Game::playMove(int idx)
-{
-    // Board::play advances the turn and applies any captures for this move.
-    Board board = getboard();
-    board.play(Move{int16_t(idx)});
-    setboard(board);
-    setlastMove(idx);
-    setsuggestion(-1);
-    setmoves(getmoves() + 1);
-
-    const Player winner = board.winner();
-    setwinner(winner);
-    if (winner != Player::None) {
-        setbyCapture(board.getCaptures(winner) >= WIN_CAPTURES);
-        setScreen(Screen::GameOver);
-    } else if (anyLegal(board) < 0) {
-        // No empty legal cell remains and neither player has already won.
-        setisDraw(true);
-        setScreen(Screen::GameOver);
-    }
-}
-
+// Called every frame: if the worker has finished, use its result.
 void Game::pollAI()
 {
-    if (!getthinking() || !getready()) {
+    if (!_thinking || !_ready)
         return;
-    }
-    if (getworker().joinable()) {
-        getworker().join();
-    }
-    setthinking(false);
-    setaiMs(getresult().ms);
+    if (_worker.joinable())
+        _worker.join();
+    _thinking = false;
 
-    int idx = getresult().best.idx;
-    // Never trust a search result without checking it against the current board.
-    if (!getboard().isLegal(Move{int16_t(idx)})) {
-        idx = anyLegal(getboard());
-    }
-    if (idx < 0 || getScreen() != Screen::Playing) {
+    _lastSearch = _result;
+    _lastSearch.ms = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - _started).count();
+    _searchCount++;
+    _totalAiMs += _lastSearch.ms;
+
+    // Never trust a move blindly: check it against the real board.
+    int idx = _result.best.idx;
+    if (!_board.isLegal(Move{int16_t(idx)}))
+        idx = firstLegalMove(_board);
+    if (idx < 0 || _screen != Screen::Playing)
         return;
-    }
 
-    if (getresultIsSuggestion()) {
-        setsuggestion(idx);
-    } else {
+    if (_resultIsSuggestion)
+        _suggestion = idx;
+    else
         playMove(idx);
-    }
 }
 
-void Game::update()
+// Cancels a running search and waits for the thread to end.
+void Game::stopAI()
 {
-    // Consume a completed search before handling this frame's user input.
-    pollAI();
-    sethover(Renderer::cellAt(GetMousePosition()));
-
-    switch (getScreen()) {
-        case Screen::Menu:     handleMenu(); break;
-        case Screen::Playing:  handlePlaying(); break;
-        case Screen::GameOver: handleGameOver(); break;
-    }
-
-    // In AI mode, automatically search whenever it becomes the computer's turn.
-    if (getScreen() == Screen::Playing && getmode() == Mode::VsAI
-            && !getthinking() && getboard().getToMove() != gethuman())
-        startAI(false);
+    _cancel = true;
+    if (_worker.joinable())
+        _worker.join();
+    _thinking = false;
+    _ready = false;
 }
 
-
-bool Game::wantsQuit() const
+double Game::getThinkingMs() const
 {
-    return quit_;
+    if (!_thinking)
+        return 0.0;
+    return std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - _started).count();
 }
 
-
-//getters and setters
-Screen Game::getScreen() const
+double Game::getAverageAiMs() const
 {
-    return screen_;
-}
-
-Mode Game::getmode() const
-{
-    return mode_;
-}
-
-std::thread& Game::getworker()
-{
-    return worker_;
-}
-
-const Board& Game::getboard() const
-{
-    return board_;
-}
-
-bool Game::getready() const
-{
-    return ready_;
-}
-
-Player Game::gethuman() const
-{
-    return human_;
-}
-
-bool Game::getresultIsSuggestion() const
-{
-    return resultIsSuggestion_;
-}
-
-const SearchInfo& Game::getresult() const
-{
-    return result_;
-}
-
-std::chrono::steady_clock::time_point Game::getstarted() const
-{
-    return started_;
-}
-
-void Game::setboard(const Board& board)
-{
-    board_ = board;
-}
-
-void Game::setworker(std::thread worker)
-{
-    worker_ = std::move(worker);
-}
-
-void Game::setmode(Mode mode)
-{
-    mode_ = mode;
-}
-
-void Game::sethuman(Player human)
-{
-    if (human != Player::Black && human != Player::White)
-        throw std::invalid_argument("human player must be Black or White");
-    human_ = human;
-}
-
-void Game::setScreen(Screen screen)
-{
-    screen_ = screen;
-}
-
-void Game::setwinner(Player winner)
-{
-    winner_ = winner;
-}
-
-void Game::setbyCapture(bool byCapture)
-{
-    byCapture_ = byCapture;
-}
-
-void Game::setisDraw(bool draw)
-{
-    draw_ = draw;
-}
-
-void Game::setwantsQuit(bool quit)
-{
-    quit_ = quit;
-}
-
-void Game::setlastMove(int lastMove)
-{
-    last_ = lastMove;
-}
-
-void Game::sethover(int hover)
-{
-    hover_ = hover;
-}
-
-void Game::setmoves(int moves)
-{
-    moves_ = moves;
-}
-
-void Game::setsuggestion(int suggestion)
-{
-    suggestion_ = suggestion;
-}
-
-void Game::setaiMs(double aiMs)
-{
-    aiMs_ = aiMs;
-}
-
-void Game::setthinking(bool thinking)
-{
-    thinking_ = thinking;
-}
-
-void Game::setready(bool ready)
-{
-    ready_ = ready;
-}
-
-void Game::setresultIsSuggestion(bool isSuggestion)
-{
-    resultIsSuggestion_ = isSuggestion;
-}
-
-void Game::setresult(const SearchInfo& result)
-{
-    result_ = result;
-}
-
-void Game::setstarted(std::chrono::steady_clock::time_point started)
-{
-    started_ = started;
-}
-
-int Game::getlastMove() const
-{
-    return last_;
-}
-
-int Game::gethover() const
-{
-    return hover_;
-}
-
-int Game::getmoves() const
-{
-    return moves_;
-}
-
-int Game::getsuggestion() const
-{
-    return suggestion_;
-}
-
-double Game::getaiMs() const
-{
-    return aiMs_;
-}
-
-bool Game::getthinking() const
-{
-    return thinking_;
-}
-
-Player Game::getwinner() const
-{
-    return winner_;
-}
-
-bool Game::getbyCapture() const
-{
-    return byCapture_;
-}
-
-bool Game::getisDraw() const
-{
-    return draw_;
-}
-
-
-Game::~Game()
-{
-    waitForAI();
+    return _searchCount > 0 ? _totalAiMs / _searchCount : 0.0;
 }

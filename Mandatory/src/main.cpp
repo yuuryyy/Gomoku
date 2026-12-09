@@ -4,12 +4,18 @@
 #include "ui/Game.hpp"
 #include "ui/Renderer.hpp"
 
-int main() {
-    try 
+// ============================================================================
+// Entry point: open the window, then run the classic game loop
+//      update the game  ->  draw it  ->  repeat (60 times per second)
+// Any exception is caught so the program never crashes: it prints an error
+// and closes the window cleanly.
+// ============================================================================
+int main()
+{
+    try
     {
-        // Keep normal gameplay quiet and enable smoother window rendering.
-        SetTraceLogLevel(LOG_WARNING);//sets log level to reduce console noise
-        SetConfigFlags(FLAG_MSAA_4X_HINT);// configure window behavior
+        SetTraceLogLevel(LOG_WARNING);        // keep raylib's console output quiet
+        SetConfigFlags(FLAG_MSAA_4X_HINT);    // anti-aliasing for smoother stones
         InitWindow(layout::WIN_W, layout::WIN_H, "Gomoku");
         if (!IsWindowReady())
         {
@@ -17,32 +23,32 @@ int main() {
             return 1;
         }
         SetTargetFPS(60);
-        // Escape is handled by Game so it can return to the menu before quitting.
-        SetExitKey(KEY_NULL);//disabling the default exit key so we can handle the input
+        SetExitKey(KEY_NULL);                 // Esc is handled by Game (back to menu)
 
-        Game game;
-        // Each frame processes input/state first, then draws the updated game.
-        while (!WindowShouldClose() && !game.wantsQuit())
         {
-            game.update();
-            BeginDrawing();
-            Renderer::draw(game);
-            EndDrawing();
-        }
+            Game game;
+            while (!WindowShouldClose() && !game.wantsQuit())
+            {
+                game.update();                // input, AI results, rules
+                BeginDrawing();
+                Renderer::draw(game);         // pure drawing, no state change
+                EndDrawing();
+            }
+        }                                     // Game destroyed here: AI thread joined
         CloseWindow();
     }
     catch (const std::exception& e)
     {
-        // Report failures and release raylib resources if initialization succeeded.
         std::cerr << "Error: " << e.what() << '\n';
-        if (IsWindowReady()) CloseWindow();
+        if (IsWindowReady())
+            CloseWindow();
         return 1;
     }
     catch (...)
     {
-        // Also handle non-standard exceptions without silently exiting.
         std::cerr << "Error: unknown failure\n";
-        if (IsWindowReady()) CloseWindow();
+        if (IsWindowReady())
+            CloseWindow();
         return 1;
     }
     return 0;

@@ -1,405 +1,329 @@
-#include "Search.hpp"
+#include "ai/Search.hpp"
+#include "ai/Evaluator.hpp"
+#include "ai/MoveGen.hpp"
 #include "core/Board.hpp"
 #include <algorithm>
 #include <chrono>
-#include <cstring>
-#include <vector>
 
+// ============================================================================
+// The algorithm, in short
+//
+// MINIMAX: the AI imagines every move, then every answer of the opponent, then
+// every answer to that, ... down to a fixed depth. At the bottom it scores the
+// position with the heuristic. Going back up, each player picks the move that
+// is best FOR THEM: the AI takes the maximum, the opponent the minimum.
+//
+// NEGAMAX is the same thing written once: a score good for one player is the
+// opposite for the other (score(me) = -score(opponent)), so every level
+// maximises  -negamax(child)  and we need a single function.
+//
+// ALPHA-BETA: alpha = score I am already sure to get, beta = score the
+// opponent will never let me exceed. As soon as a move reaches beta, the
+// opponent would never allow this position, so the remaining moves are not
+// searched (a "cut-off"). It returns exactly the minimax result but visits
+// far fewer positions, especially if the best moves are tried first.
+//
+// Speed-ups used to reach depth 10 in under half a second:
+//   - candidate moves only near existing stones, ordered by MoveGen's score,
+//     and only the best BEAM[ply] of them are searched (beam search);
+//   - iterative deepening: search depth 1, 2, ... 10, each iteration reusing
+//     what the previous one learned (best moves first);
+//   - transposition table: a big hash table (key = Zobrist hash) remembering
+//     positions already searched, reached through different move orders;
+//   - principal variation search: after the first move, the others are only
+//     tested with a cheap zero-width window (see searchChild);
+//   - killer moves / history: moves that caused cut-offs elsewhere are tried
+//     early.
+// ============================================================================
 namespace
 {
-    // =========================================================================
-    // 1. CONSTANTS & BOUND SENTINELS
-    // =========================================================================
-    constexpr int SCORE_INF     = 10'000'000;
-    constexpr int SCORE_WIN     = 1'000'000;
-    constexpr int MAX_PLY       = 64;
+    using Clock = std::chrono::steady_clock;
 
-    // Transposition Table flags
-    enum TTFlag : uint8_t { TT_NONE = 0, TT_EXACT = 1, TT_LOWERBOUND = 2, TT_UPPERBOUND = 3 };
+    constexpr int INF        = 10'000'000;
+    constexpr int WIN        = Evaluator::WIN;
+    constexpr int MAX_PLY    = 64;
+    constexpr int MATE_BOUND = WIN - 1000;   // scores above this are real wins
+
+    // Number of moves searched at each ply (distance from the root).
+    // Wide near the root where mistakes are costly, narrow deep in the tree.
+    // Forced moves (wins, blocks of a four) are always kept by MoveGen, so a
+    // narrow beam deep in the tree still sees every immediate threat.
+    int beamWidth(int ply)
+    {
+        static const int BEAM[] = {8, 6, 5, 4, 4, 3, 3, 3, 2, 2};
+        return ply < 10 ? BEAM[ply] : 2;
+    }
+
+    // ---- Transposition table ------------------------------------------------
+    enum class Bound : uint8_t { None, Exact, Lower, Upper };
 
     struct TTEntry
     {
         uint64_t key      = 0;
         int32_t  score    = 0;
         int16_t  bestMove = -1;
-        int8_t   depth    = 0;
-        uint8_t  flag     = TT_NONE;
+        int8_t   depth    = -1;
+        Bound    bound    = Bound::None;
     };
 
-    // 1M entries allocated in BSS segment (~16 MB)
-    constexpr size_t TT_SIZE = 1 << 20; 
-    constexpr size_t TT_MASK = TT_SIZE - 1;
-    TTEntry TT[TT_SIZE];
+    constexpr size_t TT_SIZE = size_t(1) << 20;   // 1M entries, 16 MB
+    TTEntry          g_table[TT_SIZE];               // static storage: no allocation, cannot fail
 
-    // Killer moves and History heuristic
-    Move killerMoves[MAX_PLY][2];
-    int historyTable[CELLS];
-
-    // Search state
-    std::chrono::steady_clock::time_point searchStartTime;
-    int searchTimeLimitMs = 450;
-    bool timeAborted = false;
-    uint64_t searchedNodes = 0;
-
-    inline void checkTimeout()
+    // A win found at ply p is stored relative to the stored node, so that the
+    // same position reached at another ply gives the right distance to win.
+    int scoreToTT(int s, int ply)
     {
-        if ((searchedNodes & 1023) == 0)
-        {
-            auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now() - searchStartTime).count();
-            if (elapsed >= searchTimeLimitMs)
-                timeAborted = true;
-        }
+        return s > MATE_BOUND ? s + ply : s < -MATE_BOUND ? s - ply : s;
     }
 
-    const int DX[4] = {1, 0, 1, -1};
-    const int DY[4] = {0, 1, 1, 1};
-
-    inline bool inside(int x, int y) { return x >= 0 && x < N && y >= 0 && y < N; }
-
-    // =========================================================================
-    // 2. EVALUATION FUNCTION
-    // =========================================================================
-    int evaluate(const Board& b, Player me)
+    int scoreFromTT(int s, int ply)
     {
-        const Player opp = opponent(me);
-        int score = (b.getCaptures(me) * 2500) - (b.getCaptures(opp) * 2800);
+        return s > MATE_BOUND ? s - ply : s < -MATE_BOUND ? s + ply : s;
+    }
 
-        constexpr int W_OPEN_FOUR    = 50'000;
-        constexpr int W_CLOSED_FOUR  = 8'000;
-        constexpr int W_OPEN_THREE   = 4'000;
-        constexpr int W_CLOSED_THREE = 600;
-        constexpr int W_OPEN_TWO     = 150;
+    // ---- The searcher -------------------------------------------------------
+    class Searcher
+    {
+        public:
+            Searcher(int timeLimitMs, const std::atomic<bool>* cancel)
+                : _start(Clock::now()), _limitMs(timeLimitMs), _cancel(cancel) {}
 
-        for (int y = 0; y < N; y++)
+            SearchInfo run(Board& b, int maxDepth);
+
+        private:
+            Clock::time_point           _start;
+            int                         _limitMs;
+            const std::atomic<bool>*    _cancel;
+            bool                        _aborted = false;
+            uint64_t                    _nodes = 0;
+            Move                        _killers[MAX_PLY][2];
+            int                         _history[CELLS] = {};
+
+            double  elapsedMs() const;
+            bool    shouldStop();
+            int     orderedMoves(const Board& b, ScoredMove* moves, int ttMove, int ply) const;
+            int     negamax(Board& b, int depth, int alpha, int beta, int ply);
+            int     searchChild(Board& b, bool first, int depth, int alpha, int beta, int ply);
+            void    rememberCutoff(Move m, int depth, int ply);
+    };
+
+    double Searcher::elapsedMs() const
+    {
+        return std::chrono::duration<double, std::milli>(Clock::now() - _start).count();
+    }
+
+    // Checked every 1024 nodes (reading the clock is not free).
+    bool Searcher::shouldStop()
+    {
+        if (!_aborted && (_nodes & 1023) == 0)
+            _aborted = elapsedMs() >= _limitMs || (_cancel && _cancel->load());
+        return _aborted;
+    }
+
+    // MoveGen's candidates + bonuses from the search's own memory, sorted
+    // best first and cut to the beam width.
+    int Searcher::orderedMoves(const Board& b, ScoredMove* moves, int ttMove, int ply) const
+    {
+        int count = generateMoves(b, moves);
+        for (int i = 0; i < count; i++)
         {
-            for (int x = 0; x < N; x++)
-            {
-                const Player p = b.getAt(toIdx(x, y));
-                if (p == Player::None)
-                    continue;
-
-                const int multiplier = (p == me) ? 1 : -1;
-                const int distFromCenter = std::abs(x - 9) + std::abs(y - 9);
-                score += multiplier * (18 - distFromCenter) * 4;
-
-                for (int d = 0; d < 4; d++)
-                {
-                    const int prevX = x - DX[d], prevY = y - DY[d];
-                    if (inside(prevX, prevY) && b.getAt(toIdx(prevX, prevY)) == p)
-                        continue;
-
-                    int len = 0;
-                    while (len < 5 && inside(x + len * DX[d], y + len * DY[d]) &&
-                           b.getAt(toIdx(x + len * DX[d], y + len * DY[d])) == p)
-                    {
-                        len++;
-                    }
-
-                    bool openStart = inside(prevX, prevY) && b.getAt(toIdx(prevX, prevY)) == Player::None;
-                    const int nextX = x + len * DX[d], nextY = y + len * DY[d];
-                    bool openEnd = inside(nextX, nextY) && b.getAt(toIdx(nextX, nextY)) == Player::None;
-
-                    int openCount = (openStart ? 1 : 0) + (openEnd ? 1 : 0);
-
-                    if (len >= 5)
-                        score += multiplier * 200'000;
-                    else if (len == 4)
-                        score += multiplier * (openCount == 2 ? W_OPEN_FOUR : (openCount == 1 ? W_CLOSED_FOUR : 0));
-                    else if (len == 3)
-                        score += multiplier * (openCount == 2 ? W_OPEN_THREE : (openCount == 1 ? W_CLOSED_THREE : 0));
-                    else if (len == 2)
-                        score += multiplier * (openCount == 2 ? W_OPEN_TWO : 0);
-                }
-            }
+            const int idx = moves[i].move.idx;
+            if (idx == ttMove)
+                moves[i].score += INF;                    // best move from the TT first
+            else if (ply < MAX_PLY && (idx == _killers[ply][0].idx || idx == _killers[ply][1].idx))
+                moves[i].score += 4'000;
+            moves[i].score += std::min(_history[idx], 2'000);
         }
+        std::sort(moves, moves + count,
+                  [](const ScoredMove& a, const ScoredMove& c) { return a.score > c.score; });
+
+        // Keep the first beamWidth(ply) LEGAL moves (double-threes are skipped).
+        const int width = beamWidth(ply);
+        int kept = 0;
+        for (int i = 0; i < count && kept < width; i++)
+            if (b.isLegal(moves[i].move))
+                moves[kept++] = moves[i];
+        return kept;
+    }
+
+    void Searcher::rememberCutoff(Move m, int depth, int ply)
+    {
+        if (ply < MAX_PLY && _killers[ply][0].idx != m.idx)
+        {
+            _killers[ply][1] = _killers[ply][0];
+            _killers[ply][0] = m;
+        }
+        _history[m.idx] += depth * depth;
+    }
+
+    // Score of a child position (the move is already played on b), from the
+    // point of view of the player who played it.
+    //
+    // Principal Variation Search: the first move (the one we expect to be
+    // best) is searched with the full window. For the others we only ask the
+    // cheap question "is it better than alpha?" with a zero-width window
+    // [alpha, alpha + 1]. Most of the time the answer is no and we save a lot
+    // of work; if the answer is yes, we search that move again normally.
+    int Searcher::searchChild(Board& b, bool first, int depth, int alpha, int beta, int ply)
+    {
+        if (first)
+            return -negamax(b, depth, -beta, -alpha, ply);
+        int score = -negamax(b, depth, -alpha - 1, -alpha, ply);
+        if (score > alpha && score < beta && !_aborted)
+            score = -negamax(b, depth, -beta, -alpha, ply);
         return score;
     }
 
-    // =========================================================================
-    // 3. CANDIDATE MOVE GENERATION (Stack-Safe CELLS size)
-    // =========================================================================
-    struct ScoredMove
+    // Returns the score of the position for the side to move.
+    int Searcher::negamax(Board& b, int depth, int alpha, int beta, int ply)
     {
-        Move m;
-        int  score;
-    };
+        _nodes++;
+        if (shouldStop())
+            return 0;   // the result is thrown away anyway
 
-    int generateOrderedMoves(const Board& b, ScoredMove* outList, Move ttMove, int ply)
-    {
-        bool hasAnyStone = false;
-        bool candidateMask[CELLS] = {false};
+        // 1. Finished game: a quicker win is better (WIN - ply).
+        const Player w = b.winner();
+        if (w != Player::None)
+            return w == b.getToMove() ? WIN - ply : -(WIN - ply);
 
-        for (int i = 0; i < CELLS; i++)
-        {
-            if (b.getAt(i) != Player::None)
-            {
-                hasAnyStone = true;
-                const int x = idxX(i);
-                const int y = idxY(i);
-
-                for (int dy = -2; dy <= 2; dy++)
-                {
-                    for (int dx = -2; dx <= 2; dx++)
-                    {
-                        const int nx = x + dx, ny = y + dy;
-                        if (inside(nx, ny))
-                        {
-                            const int nIdx = toIdx(nx, ny);
-                            if (b.getAt(nIdx) == Player::None)
-                                candidateMask[nIdx] = true;
-                        }
-                    }
-                }
-            }
-        }
-
-        if (!hasAnyStone)
-        {
-            outList[0] = {Move{int16_t(toIdx(9, 9))}, 0};
-            return 1;
-        }
-
-        const Player me = b.getToMove();
-        int count = 0;
-
-        for (int idx = 0; idx < CELLS; idx++)
-        {
-            if (!candidateMask[idx])
-                continue;
-
-            Move m{int16_t(idx)};
-            if (!b.isLegal(m))
-                continue;
-
-            int moveScore = 0;
-
-            if (m.idx == ttMove.idx)
-                moveScore += 1'000'000;
-
-            if (b.wouldCapture(m, me))
-                moveScore += 500'000;
-
-            if (m.idx == killerMoves[ply][0].idx)
-                moveScore += 100'000;
-            else if (m.idx == killerMoves[ply][1].idx)
-                moveScore += 80'000;
-
-            moveScore += historyTable[m.idx];
-
-            outList[count++] = {m, moveScore};
-        }
-
-        std::sort(outList, outList + count, [](const ScoredMove& a, const ScoredMove& b) {
-            return a.score > b.score;
-        });
-
-        // Prune candidates at deeper search plies to guarantee depth 10 in 450 ms
-        if (ply >= 3 && count > 14)
-            count = 14;
-        else if (count > 40)
-            count = 40;
-
-        return count;
-    }
-
-    // =========================================================================
-    // 4. NEGAMAX
-    // =========================================================================
-    int negamax(Board& b, int depth, int alpha, int beta, int ply)
-    {
-        searchedNodes++;
-        checkTimeout();
-        if (timeAborted)
-            return 0;
-
-        Player win = b.winner();
-        if (win != Player::None)
-            return (win == b.getToMove()) ? (SCORE_WIN - ply) : (-SCORE_WIN + ply);
-
+        // 2. Leaf: ask the heuristic.
         if (depth <= 0 || ply >= MAX_PLY)
-            return evaluate(b, b.getToMove());
+            return Evaluator::evaluate(b, b.getToMove());
 
+        // 3. Transposition table: maybe this position was already searched.
         const uint64_t hash = b.getHash();
-        TTEntry& entry = TT[hash & TT_MASK];
-        Move ttMove{-1};
-
+        TTEntry& entry = g_table[hash & (TT_SIZE - 1)];
+        int ttMove = -1;
         if (entry.key == hash)
         {
-            ttMove = Move{entry.bestMove};
+            ttMove = entry.bestMove;
             if (entry.depth >= depth)
             {
-                if (entry.flag == TT_EXACT)
-                    return entry.score;
-                if (entry.flag == TT_LOWERBOUND && entry.score > alpha)
-                    alpha = entry.score;
-                else if (entry.flag == TT_UPPERBOUND && entry.score < beta)
-                    beta = entry.score;
-
-                if (alpha >= beta)
-                    return entry.score;
+                const int s = scoreFromTT(entry.score, ply);
+                if (entry.bound == Bound::Exact)
+                    return s;
+                if (entry.bound == Bound::Lower && s >= beta)
+                    return s;
+                if (entry.bound == Bound::Upper && s <= alpha)
+                    return s;
             }
         }
 
-        // Buffer sized to CELLS (361) to completely eliminate stack overflows
+        // 4. Try the candidate moves, best first.
         ScoredMove moves[CELLS];
-        int moveCount = generateOrderedMoves(b, moves, ttMove, ply);
+        const int count = orderedMoves(b, moves, ttMove, ply);
+        if (count == 0)
+            return 0;   // no legal move: draw
 
-        if (moveCount == 0)
-            return 0;
-
-        int originalAlpha = alpha;
-        int bestScore = -SCORE_INF;
-        Move bestMove{-1};
-
-        for (int i = 0; i < moveCount; i++)
+        const int alphaOrig = alpha;
+        int best = -INF;
+        Move bestMove;
+        for (int i = 0; i < count; i++)
         {
-            Move m = moves[i].m;
-
-            UndoInfo u = b.play(m);
-            int score = -negamax(b, depth - 1, -beta, -alpha, ply + 1);
+            const Move m = moves[i].move;
+            const UndoInfo u = b.play(m);
+            const int score = searchChild(b, i == 0, depth - 1, alpha, beta, ply + 1);
             b.undo(u);
-
-            if (timeAborted)
+            if (_aborted)
                 return 0;
 
-            if (score > bestScore)
+            if (score > best)
             {
-                bestScore = score;
+                best = score;
                 bestMove = m;
             }
-
             if (score > alpha)
                 alpha = score;
-
             if (alpha >= beta)
             {
-                if (killerMoves[ply][0].idx != m.idx)
-                {
-                    killerMoves[ply][1] = killerMoves[ply][0];
-                    killerMoves[ply][0] = m;
-                }
-                historyTable[m.idx] += depth * depth;
+                rememberCutoff(m, depth, ply);   // beta cut-off: opponent avoids this line
                 break;
             }
         }
 
-        entry.key = hash;
-        entry.score = bestScore;
-        entry.depth = static_cast<int8_t>(depth);
+        // 5. Store the result. If it failed low/high it is only a bound.
+        entry.key      = hash;
+        entry.score    = scoreToTT(best, ply);
+        entry.depth    = int8_t(depth);
         entry.bestMove = bestMove.idx;
+        entry.bound    = best <= alphaOrig ? Bound::Upper
+                       : best >= beta      ? Bound::Lower
+                                           : Bound::Exact;
+        return best;
+    }
 
-        if (bestScore <= originalAlpha)
-            entry.flag = TT_UPPERBOUND;
-        else if (bestScore >= beta)
-            entry.flag = TT_LOWERBOUND;
-        else
-            entry.flag = TT_EXACT;
+    // Iterative deepening at the root.
+    SearchInfo Searcher::run(Board& b, int maxDepth)
+    {
+        SearchInfo info;
+        ScoredMove rootMoves[CELLS];
+        int rootCount = orderedMoves(b, rootMoves, -1, 0);
+        if (rootCount == 0)
+            return info;                          // no legal move at all
+        info.best = rootMoves[0].move;            // safe answer if time runs out at once
 
-        return bestScore;
+        for (int depth = 1; depth <= maxDepth; depth++)
+        {
+            int alpha = -INF;
+            int bestScore = -INF;
+            Move bestMove;
+            std::vector<std::pair<Move, int>> scores;
+
+            for (int i = 0; i < rootCount; i++)
+            {
+                const UndoInfo u = b.play(rootMoves[i].move);
+                const int score = searchChild(b, i == 0, depth - 1, alpha, INF, 1);
+                b.undo(u);
+                if (_aborted)
+                    break;
+
+                scores.push_back({rootMoves[i].move, score});
+                rootMoves[i].score = score;
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestMove = rootMoves[i].move;
+                }
+                alpha = std::max(alpha, score);
+            }
+            if (_aborted)
+                break;   // keep the result of the last COMPLETE depth
+
+            info.best = bestMove;
+            info.score = bestScore;
+            info.depth = depth;
+            info.rootScores = std::move(scores);
+
+            // Next iteration: best moves of this one first.
+            std::stable_sort(rootMoves, rootMoves + rootCount,
+                             [](const ScoredMove& a, const ScoredMove& c) { return a.score > c.score; });
+
+            // A forced win or loss was found: deeper search changes nothing.
+            if (bestScore > MATE_BOUND || bestScore < -MATE_BOUND)
+                break;
+        }
+
+        // Principal variation: follow the best moves stored in the table.
+        Board line = b;
+        info.pv.push_back(info.best);
+        line.play(info.best);
+        for (int k = 1; k < info.depth && line.winner() == Player::None; k++)
+        {
+            const TTEntry& e = g_table[line.getHash() & (TT_SIZE - 1)];
+            if (e.key != line.getHash() || !line.isLegal(Move{e.bestMove}))
+                break;
+            info.pv.push_back(Move{e.bestMove});
+            line.play(Move{e.bestMove});
+        }
+
+        info.nodes = _nodes;
+        info.ms = elapsedMs();
+        return info;
     }
 }
 
-// =============================================================================
-// 5. FIND BEST MOVE (Iterative Deepening)
-// =============================================================================
-SearchInfo findBestMove(Board& b, int timeLimitMs, int maxDepth)
+SearchInfo findBestMove(Board& b, int timeLimitMs, int maxDepth, const std::atomic<bool>* cancel)
 {
-    searchStartTime = std::chrono::steady_clock::now();
-    searchTimeLimitMs = timeLimitMs;
-    timeAborted = false;
-    searchedNodes = 0;
-
-    std::memset(killerMoves, 0, sizeof(killerMoves));
-    std::memset(historyTable, 0, sizeof(historyTable));
-
-    SearchInfo info;
-    info.best.idx = -1;
-    info.score = 0;
-    info.depth = 0;
-
-    // Sized to CELLS (361) for complete safety
-    ScoredMove rootMoves[CELLS];
-    int rootCount = generateOrderedMoves(b, rootMoves, Move{-1}, 0);
-
-    if (rootCount == 0)
-        return info;
-
-    info.best = rootMoves[0].m;
-
-    for (int currentDepth = 1; currentDepth <= maxDepth; currentDepth++)
-    {
-        int alpha = -SCORE_INF;
-        int beta  = SCORE_INF;
-        int bestScoreThisIter = -SCORE_INF;
-        Move bestMoveThisIter{-1};
-
-        std::vector<std::pair<Move, int>> currentRootScores;
-
-        for (int i = 0; i < rootCount; i++)
-        {
-            Move m = rootMoves[i].m;
-
-            UndoInfo u = b.play(m);
-            int score = -negamax(b, currentDepth - 1, -beta, -alpha, 1);
-            b.undo(u);
-
-            if (timeAborted)
-                break;
-
-            currentRootScores.push_back({m, score});
-
-            if (score > bestScoreThisIter)
-            {
-                bestScoreThisIter = score;
-                bestMoveThisIter = m;
-            }
-
-            if (score > alpha)
-                alpha = score;
-        }
-
-        if (timeAborted)
-            break;
-
-        info.best = bestMoveThisIter;
-        info.score = bestScoreThisIter;
-        info.depth = currentDepth;
-        info.rootScores = std::move(currentRootScores);
-
-        // Bubble up best move to index 0 for the next iteration
-        for (int i = 0; i < rootCount; i++)
-        {
-            if (rootMoves[i].m.idx == info.best.idx)
-            {
-                rootMoves[i].score += 2'000'000;
-                break;
-            }
-        }
-        std::sort(rootMoves, rootMoves + rootCount, [](const ScoredMove& a, const ScoredMove& b) {
-            return a.score > b.score;
-        });
-
-        if (info.score >= SCORE_WIN - 100)
-            break;
-    }
-
-    // Reconstruct Principal Variation (PV)
-    info.pv.clear();
-    Board pvBoard = b;
-    for (int d = 0; d < info.depth; d++)
-    {
-        uint64_t h = pvBoard.getHash();
-        const TTEntry& e = TT[h & TT_MASK];
-        if (e.key != h || e.bestMove < 0 || !pvBoard.isLegal(Move{e.bestMove}))
-            break;
-        info.pv.push_back(Move{e.bestMove});
-        pvBoard.play(Move{e.bestMove});
-    }
-
-    info.nodes = searchedNodes;
-    info.ms = std::chrono::duration<double, std::milli>(
-        std::chrono::steady_clock::now() - searchStartTime).count();
-
-    return info;
+    Searcher searcher(timeLimitMs, cancel);
+    return searcher.run(b, maxDepth);
 }

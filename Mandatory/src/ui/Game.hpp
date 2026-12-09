@@ -7,101 +7,85 @@
 #include "core/Board.hpp"
 #include "ai/Search.hpp"
 
+// ============================================================================
+// Game: the match controller.
+// Owns the board and the screen state, reads the mouse/keyboard once per
+// frame, and runs the AI on a background thread so the window never freezes.
+// The Renderer only READS a Game (through the const getters) to draw it.
+// ============================================================================
+
 enum class Screen { Menu, Playing, GameOver };
-enum class Mode { VsAI, Hotseat };
+enum class Mode   { VsAI, Hotseat };
 
-// Owns the match state and translates user/AI actions into board updates.
-class Game {
-
-    private:
-
-        Board                                   board_;
-        Screen                                  screen_;
-        Mode                                    mode_ ;
-        Player                                  human_;
-        Player                                  winner_;
-        bool                                    byCapture_;
-        bool                                    draw_ ;
-        bool                                    quit_;
-        int                                     last_;
-        int                                     hover_;
-        int                                     moves_;
-        int                                     suggestion_;
-        double                                  aiMs_;
-
-        // Search runs on a private board copy so it never races with UI mutations.
-        std::thread                             worker_;
-        std::atomic<bool>                       thinking_;
-        std::atomic<bool>                       ready_;
-
-        // Distinguishes an AI turn from a requested hotseat hint when search finishes.
-        bool                                    resultIsSuggestion_;
-        SearchInfo                              result_;
-
-        // Start time used to show live thinking duration in the UI.
-        std::chrono::steady_clock::time_point   started_;
-
-
-        void                                    pollAI();
-        void                                    playMove(int idx);
-        void                                    startGame(Mode m);
-        void                                    startAI(bool asSuggestion);
-        void                                    waitForAI();
-        void                                    handleMenu();
-        void                                    handlePlaying();
-        void                                    handleGameOver();
-
+class Game
+{
     public:
-
         Game();
         ~Game();
         Game(const Game&) = delete;
         Game& operator=(const Game&) = delete;
 
-        // Getters and setters for the game's private state.
-        std::chrono::steady_clock::time_point   getstarted() const;
-        const SearchInfo&                       getresult() const;
-        std::thread&                            getworker();
-        const Board&                            getboard() const;
-        Screen                                  getScreen() const;
-        Player                                  gethuman() const;
-        Player                                  getwinner() const;
-        double                                  getaiMs() const;
-        double                                  getthinkingMs() const;
-        Mode                                    getmode() const;
-        bool                                    getthinking() const;
-        bool                                    getbyCapture() const;
-        bool                                    getresultIsSuggestion() const;
-        bool                                    getisDraw() const;
-        bool                                    getready() const;
-        int                                     getlastMove() const;
-        int                                     gethover() const;
-        int                                     getmoves() const;
-        int                                     getsuggestion() const;
+        // Called once per frame by main(): input, AI results, state changes.
+        void                update();
 
-        void                                    setboard(const Board& board);
-        void                                    setworker(std::thread worker);
-        void                                    setmode(Mode mode);
-        void                                    sethuman(Player human);
-        void                                    setScreen(Screen screen);
-        void                                    setwinner(Player winner);
-        void                                    setbyCapture(bool byCapture);
-        void                                    setisDraw(bool draw);
-        void                                    setwantsQuit(bool quit);
-        void                                    setlastMove(int lastMove);
-        void                                    sethover(int hover);
-        void                                    setmoves(int moves);
-        void                                    setsuggestion(int suggestion);
-        void                                    setaiMs(double aiMs);
-        void                                    setthinking(bool thinking);
-        void                                    setready(bool ready);
-        void                                    setresultIsSuggestion(bool isSuggestion);
-        void                                    setresult(const SearchInfo& result);
-        void                                    setstarted(std::chrono::steady_clock::time_point started);
+        // ---- Read-only state for the Renderer ---------------------------------
+        Screen              getScreen() const       { return _screen; }
+        Mode                getMode() const         { return _mode; }
+        const Board&        getBoard() const        { return _board; }
+        Player              getHuman() const        { return _human; }
+        Player              getWinner() const       { return _winner; }
+        bool                isWinByCapture() const  { return _byCapture; }
+        bool                isDraw() const          { return _draw; }
+        int                 getLastMove() const     { return _lastMove; }
+        int                 getHover() const        { return _hover; }
+        int                 getMoveCount() const    { return _moveCount; }
+        int                 getSuggestion() const   { return _suggestion; }
+        bool                isThinking() const      { return _thinking; }
+        bool                showDebug() const       { return _debug; }
+        bool                wantsQuit() const       { return _quit; }
+        const SearchInfo&   getLastSearch() const   { return _lastSearch; }
+        bool                hasSearched() const     { return _searchCount > 0; }
+        double              getAverageAiMs() const;
+        double              getThinkingMs() const;
+        bool                humanCanPlay() const;
 
+    private:
+        // Match state.
+        Board       _board;
+        Screen      _screen     = Screen::Menu;
+        Mode        _mode       = Mode::VsAI;
+        Player      _human      = Player::Black;  // human color in VsAI mode
+        Player      _winner     = Player::None;
+        bool        _byCapture  = false;
+        bool        _draw       = false;
+        bool        _quit       = false;
+        bool        _debug      = true;           // show the AI reasoning panel
+        int         _lastMove   = -1;
+        int         _hover      = -1;             // board cell under the mouse
+        int         _moveCount  = 0;
+        int         _suggestion = -1;             // hotseat hint, -1 if none
 
+        // AI statistics shown in the panel.
+        SearchInfo  _lastSearch;
+        int         _searchCount = 0;
+        double      _totalAiMs   = 0.0;
 
-        void                                    update();
-        bool                                    wantsQuit() const;
-        bool                                    humanCanPlay() const;
+        // Background search. The worker thread only touches its own copy of
+        // the board and _result; it raises _ready when _result is complete.
+        std::thread                             _worker;
+        std::atomic<bool>                       _ready{false};
+        std::atomic<bool>                       _cancel{false};
+        bool                                    _thinking = false;
+        bool                                    _resultIsSuggestion = false;
+        SearchInfo                              _result;
+        std::chrono::steady_clock::time_point   _started;
+
+        void    handleMenu();
+        void    handlePlaying();
+        void    handleGameOver();
+        void    startGame(Mode mode);
+        void    playMove(int idx);
+        void    startAI(bool asSuggestion);
+        void    pollAI();
+        void    stopAI();
 };
