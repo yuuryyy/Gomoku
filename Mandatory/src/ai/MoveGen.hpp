@@ -25,6 +25,7 @@ struct ScoredMove
 // Legality (double-three) is NOT checked here because it is expensive: the
 // search checks it only for the few moves it actually plays.
 // Forced situations are handled here:
+//   - if the opponent has a five that can still be broken, only captures;
 //   - if we can make five, only the winning moves are returned;
 //   - if the opponent threatens to make five, only moves that block it (or
 //     capture, which may break it) are returned.

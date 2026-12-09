@@ -130,17 +130,25 @@ int generateMoves(const Board& b, ScoredMove* out)
     }
 
     // Forced situations: drop every move that does not matter.
-    //   - I can make five    -> only the five-making moves.
+    //   - opponent already has a five (it could not win yet only because it
+    //     can be broken) -> only captures: any other move loses at once.
+    //   - I can make five     -> only the five-making moves.
     //   - opponent has a four -> only blocks, and captures (they may break it).
-    if (!anyWin && !anyBlock)
+    const bool mustBreak = b.hasFive(opp);
+    if (!mustBreak && !anyWin && !anyBlock)
         return cellCount;
     // A forced move can be a forbidden double-three: only legal ones are kept,
     // and if none is legal we fall back to the full list.
     int kept = 0;
     for (int c = 0; c < cellCount; c++)
     {
-        const bool forced = anyWin ? out[c].score >= WIN_BONUS
-                                   : out[c].score >= BLOCK_BONUS || capturesHere[c];
+        bool forced;
+        if (mustBreak)
+            forced = capturesHere[c];
+        else if (anyWin)
+            forced = out[c].score >= WIN_BONUS;
+        else
+            forced = out[c].score >= BLOCK_BONUS || capturesHere[c];
         if (forced && b.isLegal(out[c].move))
             out[kept++] = out[c];
     }

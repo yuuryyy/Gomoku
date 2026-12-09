@@ -19,18 +19,21 @@ Rectangle layout::panelButton(int i)
 
 namespace
 {
-    // ---- Colors -------------------------------------------------------------
-    const Color BG      = {245, 240, 230, 255};
-    const Color WOOD    = {222, 184, 135, 255};
-    const Color LINE    = {60, 40, 20, 255};
-    const Color INK     = {30, 30, 30, 255};
-    const Color QUIET   = {110, 105, 95, 255};
-    const Color ACCENT  = {200, 60, 40, 255};
-    const Color HINT    = {40, 120, 200, 255};
-    const Color GOOD    = {40, 150, 70, 255};
-    const Color PV_COL  = {130, 60, 170, 255};
-    const Color BTN     = {225, 215, 195, 255};
-    const Color BTN_HOT = {205, 190, 160, 255};
+    // ---- Colors: soft pink theme ---------------------------------------------
+    const Color BG       = {255, 240, 246, 255};   // blush background
+    const Color BOARD    = {252, 208, 224, 255};   // pastel pink board
+    const Color BORDER   = {236, 150, 186, 255};   // board frame
+    const Color LINE     = {184, 92, 132, 255};    // rose grid lines
+    const Color INK      = {96, 42, 76, 255};      // plum text
+    const Color QUIET    = {178, 122, 156, 255};   // secondary text
+    const Color ACCENT   = {232, 68, 132, 255};    // hot pink (last move, alerts)
+    const Color HINT     = {122, 140, 232, 255};   // periwinkle (suggestion)
+    const Color GOOD     = {104, 186, 156, 255};   // mint (best AI candidates)
+    const Color PV_COL   = {166, 104, 214, 255};   // lavender (expected line)
+    const Color BTN      = {255, 222, 236, 255};
+    const Color BTN_HOT  = {250, 194, 220, 255};
+    const Color DARK     = {70, 34, 64, 255};      // "black" stones: deep plum
+    const Color PEARL    = {255, 250, 252, 255};   // "white" stones: pearl
 
     constexpr float STONE_R   = SPACING * 0.45f;
     constexpr int   BOARD_END = ORIGIN + (N - 1) * SPACING;
@@ -77,14 +80,24 @@ namespace
     {
         if (p == Player::Black)
         {
-            DrawCircleV(c, STONE_R, Fade(BLACK, alpha));
-            DrawCircleV({c.x - STONE_R * 0.3f, c.y - STONE_R * 0.3f}, STONE_R * 0.25f, Fade(GRAY, alpha * 0.5f));
+            DrawCircleV(c, STONE_R, Fade(DARK, alpha));
+            DrawCircleV({c.x - STONE_R * 0.3f, c.y - STONE_R * 0.3f}, STONE_R * 0.25f, Fade(BTN_HOT, alpha * 0.45f));
         }
         else
         {
-            DrawCircleV(c, STONE_R, Fade(RAYWHITE, alpha));
-            DrawCircleLines(int(c.x), int(c.y), STONE_R, Fade(DARKGRAY, alpha));
+            DrawCircleV(c, STONE_R, Fade(PEARL, alpha));
+            DrawCircleLines(int(c.x), int(c.y), STONE_R, Fade(BORDER, alpha));
+            DrawCircleV({c.x - STONE_R * 0.3f, c.y - STONE_R * 0.3f}, STONE_R * 0.22f, Fade(BTN, alpha));
         }
+    }
+
+    // A small heart centered on c (two circles + a triangle).
+    void drawHeart(Vector2 c, float size, Color color)
+    {
+        const float r = size * 0.5f;
+        DrawCircleV({c.x - r * 0.95f, c.y - r * 0.4f}, r, color);
+        DrawCircleV({c.x + r * 0.95f, c.y - r * 0.4f}, r, color);
+        DrawTriangle({c.x - r * 1.9f, c.y - r * 0.2f}, {c.x, c.y + r * 1.9f}, {c.x + r * 1.9f, c.y - r * 0.2f}, color);
     }
 
     // Debug overlay markers: a square for root candidates, a disc for the
@@ -112,7 +125,10 @@ namespace
     void drawGrid()
     {
         const int pad = SPACING;
-        DrawRectangle(ORIGIN - pad, ORIGIN - pad, BOARD_END - ORIGIN + 2 * pad, BOARD_END - ORIGIN + 2 * pad, WOOD);
+        const Rectangle board = {float(ORIGIN - pad), float(ORIGIN - pad),
+                                 float(BOARD_END - ORIGIN + 2 * pad), float(BOARD_END - ORIGIN + 2 * pad)};
+        DrawRectangleRounded(board, 0.04f, 12, BOARD);
+        DrawRectangleRoundedLinesEx(board, 0.04f, 12, 4.0f, BORDER);
         for (int i = 0; i < N; i++)
         {
             const float p = float(ORIGIN + i * SPACING);
@@ -125,7 +141,7 @@ namespace
         static const int STARS[3] = {3, 9, 15};
         for (int sy : STARS)
             for (int sx : STARS)
-                DrawCircleV(pos(toIdx(sx, sy)), 4.0f, LINE);
+                drawHeart(pos(toIdx(sx, sy)), 6.0f, ACCENT);   // star points as hearts
     }
 
     // Debug overlay: what the AI looked at during its last search.
@@ -336,6 +352,8 @@ namespace
     {
         const float cx = WIN_W / 2.0f;
         textCentered("GOMOKU", cx, 120, 80, INK);
+        drawHeart({cx - 230, 160}, 22, ACCENT);
+        drawHeart({cx + 230, 160}, 22, ACCENT);
         textCentered("19x19  -  five in a row or ten captures", cx, 215, 22, QUIET);
 
         button(menuButton(0), "Player vs AI");
