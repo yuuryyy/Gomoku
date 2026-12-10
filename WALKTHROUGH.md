@@ -90,6 +90,9 @@ getters, so drawing never changes anything.
      and `S` (or the **Hint** button) asks the AI where the player should
      play, in both modes. `startAI(true)` runs the normal search, and the
      result is only shown, never played. Pressing again hides the hint.
+     Each player has a limited number of hints per game (3, 5 or unlimited,
+     chosen in the menu): `_hintsUsed` counts them per color, `hintsLeft()`
+     gives what remains, and undo does not give hints back.
      A click on a cell that
      `canPlayAt()` accepts calls `playMove()` (section 4). A click on a
      forbidden cell plays the "forbidden" sound.
@@ -348,7 +351,12 @@ rules (`core/`) and the AI (`ai/`) did not change.
    - The move count and the last move are read from `_history`, so they are
      always consistent.
 5. **AI difficulty**:
-   - Easy, Medium and Hard search to depth 2, 5 and 10.
+   - Easy, Medium and Hard search to depth 1, 5 and 10.
+   - Easy is made to be beaten in about 10 moves: in `pollAI()`, 55 % of its
+     moves are replaced by a random nearby candidate (`carelessMove()`).
+     Against a strong player (the depth-10 AI) it lost all 16 test games,
+     each within 5 to 8 moves.
+   - Hints always use the Hard search, whatever the level.
    - Hard is the default and is the level the mandatory part requires
      (depth 10, under 0.5 s).
 

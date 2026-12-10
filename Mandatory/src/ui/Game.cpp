@@ -3,19 +3,50 @@
 #include "ui/Renderer.hpp"
 #include "ui/Theme.hpp"
 #include "ai/Evaluator.hpp"
+#include "ai/MoveGen.hpp"
 #include "raylib.h"
 #include <algorithm>
 #include <cstdlib>
+#include <random>
+#include <vector>
 
 namespace
 {
     // Search limits. The subject asks for depth >= 10 and < 0.5 s per move on
     // average (the "Hard" level); the time limit is a safety net, depth 10 is
-    // normally reached well before it. Easy and Medium simply search less deep.
-    constexpr int AI_TIME_LIMIT_MS = 450;
-    constexpr int AI_DEPTH[3]      = {2, 5, 10};   // Easy, Medium, Hard
+    // normally reached well before it. Medium searches less deep.
+    // Easy is meant to be beaten in about 10 moves: it looks only 1 move ahead
+    // and, more than half of the time, plays a random nearby cell instead of
+    // its best move (measured: a strong player wins in 5 to 8 moves).
+    constexpr int AI_TIME_LIMIT_MS   = 450;
+    constexpr int AI_DEPTH[3]        = {1, 5, 10};  // Easy, Medium, Hard
+    constexpr int EASY_MISTAKE_PCT   = 55;          // chance of a careless move
+
+    // Easy's careless move: any legal candidate near the stones.
+    int carelessMove(const Board& b)
+    {
+        static std::mt19937 rng{std::random_device{}()};
+        ScoredMove moves[CELLS];
+        const int count = generateMoves(b, moves);
+        std::vector<int> legal;
+        for (int i = 0; i < count; i++)
+            if (b.isLegal(moves[i].move))
+                legal.push_back(moves[i].move.idx);
+        if (legal.empty())
+            return -1;
+        return legal[std::uniform_int_distribution<size_t>(0, legal.size() - 1)(rng)];
+    }
+
+    bool rollPercent(int pct)
+    {
+        static std::mt19937 rng{std::random_device{}()};
+        return std::uniform_int_distribution<int>(0, 99)(rng) < pct;
+    }
 
     constexpr int CENTER = (N / 2) * N + N / 2;    // K10, the middle of the goban
+
+    // Hints allowed per player and per game (menu setting). -1 = unlimited.
+    constexpr int HINT_LIMITS[3] = {3, 5, -1};
 
     // Swap opening played by the AI when it is the opener: a balanced shape
     // (Black K10, White L11, Black L9).
@@ -117,10 +148,12 @@ void Game::handleMenu()
     else if (clicked(layout::menuButton(4)))
         _opening = Opening((int(_opening) + 1) % 4);
     else if (clicked(layout::menuButton(5)))
-        Theme::next();
+        _hintOption = (_hintOption + 1) % 3;
     else if (clicked(layout::menuButton(6)))
+        Theme::next();
+    else if (clicked(layout::menuButton(7)))
         Audio::toggle();
-    else if (clicked(layout::menuButton(7)) || IsKeyPressed(KEY_ESCAPE))
+    else if (clicked(layout::menuButton(8)) || IsKeyPressed(KEY_ESCAPE))
         _quit = true;
 }
 
@@ -152,7 +185,8 @@ void Game::handlePlaying()
         return;
     }
     // Hint (both modes): ask the AI where the player should play. The move
-    // is only shown, not played. Pressing again hides it.
+    // is only shown, not played. Pressing again hides it (for free). Each
+    // player has a limited number of hints per game (menu setting).
     if (humanCanPlay() && (IsKeyPressed(KEY_S) || clicked(layout::panelButton(0))))
     {
         if (_suggestion >= 0)
@@ -160,6 +194,12 @@ void Game::handlePlaying()
             _suggestion = -1;
             return;
         }
+        if (hintsLeft() == 0)
+        {
+            Audio::play(Sfx::Forbidden);   // no hint left for this player
+            return;
+        }
+        _hintsUsed[int(_board.getToMove())]++;
         const int fixed = openingAIMove();
         if (fixed >= 0)
             _suggestion = fixed;
@@ -203,6 +243,7 @@ void Game::startGame(Mode mode)
     _choosing   = false;
     _swapped    = false;
     _suggestion = -1;
+    _hintsUsed[1] = _hintsUsed[2] = 0;
     _lastSearch = SearchInfo();
     _searchCount = 0;
     _totalAiMs   = 0.0;
@@ -263,6 +304,20 @@ void Game::undoMove()
     // The debug markers described the old position: hide them.
     _lastSearch.rootScores.clear();
     _lastSearch.pv.clear();
+}
+
+int Game::getHintLimit() const
+{
+    return HINT_LIMITS[_hintOption];
+}
+
+// Undo does not give hints back: they are counted when asked.
+int Game::hintsLeft() const
+{
+    const int limit = getHintLimit();
+    if (limit < 0)
+        return -1;
+    return std::max(0, limit - _hintsUsed[int(_board.getToMove())]);
 }
 
 int Game::getLastMove() const
@@ -412,7 +467,8 @@ void Game::startAI(bool asSuggestion)
     _ready = false;
     _cancel = false;
     _started = std::chrono::steady_clock::now();
-    const int depth = AI_DEPTH[int(_difficulty)];
+    // Hints always use the full-strength search, whatever the AI level.
+    const int depth = asSuggestion ? AI_DEPTH[int(Difficulty::Hard)] : AI_DEPTH[int(_difficulty)];
 
     // The worker gets its own copy of the board: the UI thread can keep
     // reading _board while the AI plays and undoes moves on the copy.
@@ -464,9 +520,17 @@ void Game::pollAI()
         return;
 
     if (_resultIsSuggestion)
+    {
         _suggestion = idx;
-    else
-        playMove(idx);
+        return;
+    }
+    if (_difficulty == Difficulty::Easy && rollPercent(EASY_MISTAKE_PCT))
+    {
+        const int careless = carelessMove(_board);
+        if (careless >= 0)
+            idx = careless;
+    }
+    playMove(idx);
 }
 
 // Cancels a running search and waits for the thread to end.

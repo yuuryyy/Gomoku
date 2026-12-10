@@ -7,6 +7,8 @@ and a raylib graphical interface.
 - **Hotseat**: two humans on the same computer.
 - **Hint button** (key `S`, both modes): the AI shows where the current
   player should play (a faded stone with a pulsing ring). Click again to hide it.
+  Each player gets 3 hints per game by default (5 or unlimited in the menu);
+  the button shows how many are left.
 - **Rules**: five or more in a row wins, pair captures (10 captured stones
   win), endgame capture, and the double-three ban.
 - **AI**: searches 10 plies deep, usually in well under 0.5 s. The panel shows
@@ -22,7 +24,8 @@ and a raylib graphical interface.
 2. **Theme switch** (`T`): Blossom (pink), Classic (wood) or Midnight (dark).
 3. **Opening rules**: Standard, Pro, Long Pro or Swap, chosen in the menu.
 4. **Undo** (`U`): against the AI, it takes back your move and the AI's answer.
-5. **AI difficulty**: Easy (depth 2), Medium (depth 5) or Hard (depth 10, the
+5. **AI difficulty**: Easy (1 move ahead and often careless, so it can be
+   beaten in about 10 moves), Medium (depth 5) or Hard (depth 10, the
    default).
 
 To understand how the code runs, read **[WALKTHROUGH.md](WALKTHROUGH.md)**. It
@@ -55,6 +58,7 @@ is scaled to fit, keeping its proportions.
 | Menu     | Two players                    | **Two players (hotseat)**       |
 | Menu     | AI level                       | **AI: Easy/Medium/Hard**        |
 | Menu     | Opening rule                   | **Opening: Standard/Pro/...**   |
+| Menu     | Hints per player               | **Hints: 3 / 5 / unlimited**    |
 | Menu     | Quit                           | **Quit** or `Esc`               |
 | Game     | Place a stone                  | Click an intersection           |
 | Game     | Show/hide a hint               | `S` or **Hint**                 |

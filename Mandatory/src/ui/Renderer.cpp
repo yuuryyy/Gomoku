@@ -9,11 +9,11 @@
 
 using namespace layout;
 
-// Menu: 2 "play" buttons, 5 settings, then Quit, with a gap between groups.
+// Menu: 2 "play" buttons, 6 settings, then Quit, with a gap between groups.
 Rectangle layout::menuButton(int i)
 {
-    const float gap = (i >= 2 ? 14.0f : 0.0f) + (i >= 7 ? 14.0f : 0.0f);
-    return {WIN_W / 2.0f - 170, 240.0f + i * 56 + gap, 340, 46};
+    const float gap = (i >= 2 ? 12.0f : 0.0f) + (i >= 8 ? 12.0f : 0.0f);
+    return {WIN_W / 2.0f - 170, 230.0f + i * 52 + gap, 340, 44};
 }
 
 // Panel: a 2 x 2 grid (Suggest, Undo / Restart, Menu).
@@ -250,7 +250,7 @@ namespace
 
     const char* difficultyDepth(Difficulty d)
     {
-        static const char* DEPTHS[] = {"depth 2", "depth 5", "depth 10"};
+        static const char* DEPTHS[] = {"beatable", "depth 5", "depth 10"};
         return DEPTHS[int(d)];
     }
 
@@ -433,7 +433,15 @@ namespace
             drawAlerts(g, 470);
 
         if (!over)
-            button(panelButton(0), g.getSuggestion() >= 0 ? "Hide hint" : "Hint (S)", g.humanCanPlay());
+        {
+            // The hint button shows how many hints the player to move has left.
+            const int left = g.hintsLeft();
+            const char* label = g.getSuggestion() >= 0 ? "Hide hint"
+                              : left < 0              ? "Hint (S)"
+                              : left == 0             ? "No hints"
+                                                      : TextFormat("Hints: %d", left);
+            button(panelButton(0), label, g.humanCanPlay() && (left != 0 || g.getSuggestion() >= 0));
+        }
         button(panelButton(1), "Undo (U)", g.getMoveCount() > 0);
         button(panelButton(2), over ? "Again (R)" : "Restart (R)");
         button(panelButton(3), "Menu (Esc)");
@@ -460,11 +468,13 @@ namespace
         button(menuButton(2), g.getHumanChoice() == Player::Black ? "You play: Black (first)" : "You play: White (second)");
         button(menuButton(3), TextFormat("AI: %s (%s)", difficultyName(g.getDifficulty()), difficultyDepth(g.getDifficulty())));
         button(menuButton(4), TextFormat("Opening: %s", openingName(g.getOpening())));
-        button(menuButton(5), TextFormat("Theme: %s (T)", T().name));
-        button(menuButton(6), Audio::isEnabled() ? "Sound: on (M)" : "Sound: off (M)");
-        button(menuButton(7), "Quit (Esc)");
+        button(menuButton(5), g.getHintLimit() < 0 ? "Hints: unlimited"
+                                                   : TextFormat("Hints: %d per player", g.getHintLimit()));
+        button(menuButton(6), TextFormat("Theme: %s (T)", T().name));
+        button(menuButton(7), Audio::isEnabled() ? "Sound: on (M)" : "Sound: off (M)");
+        button(menuButton(8), "Quit (Esc)");
 
-        textCentered(openingRule(g.getOpening()), cx, 728, 18, T().hint);
+        textCentered(openingRule(g.getOpening()), cx, 732, 18, T().hint);
         textCentered("U undo  -  R restart  -  S hint  -  D AI reasoning  -  F full screen  -  Esc menu",
                      cx, 758, 18, T().quiet);
     }

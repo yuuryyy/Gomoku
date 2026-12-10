@@ -53,6 +53,8 @@ class Game
         bool                isSwapped() const       { return _swapped; }
         int                 getHover() const        { return _hover; }
         int                 getSuggestion() const   { return _suggestion; }
+        int                 getHintLimit() const;   // per player and game, -1 = unlimited
+        int                 hintsLeft() const;      // for the player to move, -1 = unlimited
         bool                isThinking() const      { return _thinking; }
         bool                isFindingHint() const   { return _thinking && _resultIsSuggestion; }
         bool                showDebug() const       { return _debug; }
@@ -74,6 +76,7 @@ class Game
         Difficulty  _difficulty  = Difficulty::Hard;
         Opening     _opening     = Opening::Standard;
         Player      _humanChoice = Player::Black;  // color picked in the menu
+        int         _hintOption  = 0;              // index in HINT_LIMITS (Game.cpp)
 
         // Match state.
         Board                   _board;
@@ -88,7 +91,8 @@ class Game
         bool        _quit       = false;
         bool        _debug      = true;            // show the AI reasoning panel
         int         _hover      = -1;              // board cell under the mouse
-        int         _suggestion = -1;              // hotseat hint, -1 if none
+        int         _suggestion = -1;              // hint shown on the board, -1 if none
+        int         _hintsUsed[3] = {};            // hints asked, per Player value
 
         // AI statistics shown in the panel.
         SearchInfo  _lastSearch;
