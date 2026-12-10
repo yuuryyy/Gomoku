@@ -9,7 +9,7 @@
 class Board;
 
 // ============================================================================
-// Search: the Min-Max AI (negamax form, with alpha-beta pruning).
+// Search: the Min-Max AI (minimax form, with alpha-beta pruning).
 // ============================================================================
 
 // Everything the search reports back. The UI shows it in the debug panel so

@@ -1,6 +1,6 @@
 # Gomoku
 
-A 19x19 Gomoku game in C++17 with a Min-Max AI (negamax + alpha-beta pruning)
+A 19x19 Gomoku game in C++17 with a Min-Max AI (minimax + alpha-beta pruning)
 and a raylib graphical interface.
 
 - **Player vs AI**: you play Black (first) or White.
@@ -84,7 +84,7 @@ Mandatory/
     ├── core/Board.*       the rules: captures, double-three, five, endgame capture
     ├── ai/Evaluator.*     the heuristic (scores a position)
     ├── ai/MoveGen.*       candidate moves + move ordering
-    ├── ai/Search.*        negamax, alpha-beta, iterative deepening, transposition table
+    ├── ai/Search.*        minimax, alpha-beta, iterative deepening, transposition table
     └── ui/Game.*          match state, input, background AI thread, opening rules, undo
         ui/Renderer.*      drawing (board, panel, menu, debug overlay)
         ui/Theme.*         color palettes (bonus)

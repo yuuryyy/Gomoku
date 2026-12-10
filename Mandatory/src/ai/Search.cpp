@@ -13,9 +13,9 @@
 // position with the heuristic. Going back up, each player picks the move that
 // is best FOR THEM: the AI takes the maximum, the opponent the minimum.
 //
-// NEGAMAX is the same thing written once: a score good for one player is the
+// min-max is the same thing written once: a score good for one player is the
 // opposite for the other (score(me) = -score(opponent)), so every level
-// maximises  -negamax(child)  and we need a single function.
+// maximises  -minimax(child)  and we need a single function.
 //
 // ALPHA-BETA: alpha = score I am already sure to get, beta = score the
 // opponent will never let me exceed. As soon as a move reaches beta, the
@@ -102,7 +102,7 @@ namespace
             double  elapsedMs() const;
             bool    shouldStop();
             int     orderedMoves(const Board& b, ScoredMove* moves, int ttMove, int ply) const;
-            int     negamax(Board& b, int depth, int alpha, int beta, int ply);
+            int     minimax(Board& b, int depth, int alpha, int beta, int ply);
             int     searchChild(Board& b, bool first, int depth, int alpha, int beta, int ply);
             void    rememberCutoff(Move m, int depth, int ply);
     };
@@ -167,15 +167,15 @@ namespace
     int Searcher::searchChild(Board& b, bool first, int depth, int alpha, int beta, int ply)
     {
         if (first)
-            return -negamax(b, depth, -beta, -alpha, ply);
-        int score = -negamax(b, depth, -alpha - 1, -alpha, ply);
+            return -minimax(b, depth, -beta, -alpha, ply);
+        int score = -minimax(b, depth, -alpha - 1, -alpha, ply);
         if (score > alpha && score < beta && !_aborted)
-            score = -negamax(b, depth, -beta, -alpha, ply);
+            score = -minimax(b, depth, -beta, -alpha, ply);
         return score;
     }
 
     // Returns the score of the position for the side to move.
-    int Searcher::negamax(Board& b, int depth, int alpha, int beta, int ply)
+    int Searcher::minimax(Board& b, int depth, int alpha, int beta, int ply)
     {
         _nodes++;
         if (shouldStop())
